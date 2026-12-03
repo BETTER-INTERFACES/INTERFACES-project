@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 6941691706246764660}
   - component: {fileID: 579038430135787634}
   - component: {fileID: 8916669960278468065}
+  - component: {fileID: 6376139935969749342}
   m_Layer: 5
   m_Name: Basic_Button
   m_TagString: Untagged
@@ -161,6 +162,30 @@ MonoBehaviour:
   m_ChildScaleWidth: 0
   m_ChildScaleHeight: 0
   m_ReverseArrangement: 0
+--- !u!114 &6376139935969749342
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2436938483677363283}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e43e22702cde1d440941190e10393068, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ButtonSoundFeedback
+  hoverClip: {fileID: 8300000, guid: f98f10ba0c2a90c4dbe53f6dea373f0d, type: 3}
+  clickClip: {fileID: 8300000, guid: dd6aa86776ef3ea4abd381618ab7a7cf, type: 3}
+  hoverVolume: 0.5
+  clickVolume: 0.8
+  randomizePitch: 1
+  pitchRange: {x: 0.95, y: 1.05}
+  clickTrigger: 0
+  hoverCooldown: 0.08
+  playHoverOnSelect: 0
+  respectInteractable: 1
+  outputMixerGroup: {fileID: 7645106228137883976, guid: b45377b6e7d72c044825397fc2cf92bd, type: 2}
+  spatialSound: 0
 --- !u!1 &3291762580080280537
 GameObject:
   m_ObjectHideFlags: 0

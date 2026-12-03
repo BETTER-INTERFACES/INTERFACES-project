@@ -1,40 +1,43 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using TMPro;
 
-[DefaultExecutionOrder(-50)] // AJOUT : s'execute avant les autres scripts, apres PlatformModeSwitcher
+[DefaultExecutionOrder(-50)] // s'execute avant les autres scripts, apres PlatformModeSwitcher
 public class UIManager : MonoBehaviour
 {
     public static UIManager Instance;
 
-    // NOTE : ces champs sont remplis automatiquement depuis UIRig au demarrage.
-    // Il n'est plus necessaire de les renseigner dans l'inspecteur.
-    [Header("HUD Elements")]
-    public TMP_Text timerText;
-    public TMP_Text dateTimeText;
-    public TMP_Text actionCountText;
-    public ProgressBar progressBar;
-    public GameObject displayCanvas;
-    public GameObject menuPanel;
+    // Evenement declenche a chaque changement de score (valeur positive ou negative).
+    // Ecoute par ScoreSoundManager, mais utilisable par n'importe quel autre script.
+    public static event Action<float> OnScoreChanged;
 
-    [Header("Menu Radial")]
-    public GameObject radialMenuRoot;
-    public GameObject conteneurFilterMedia;
-    public GameObject conteneurNBSSArea;
-    public GameObject SC1_Buttons;
-    public GameObject SC2_Buttons;
-    public GameObject conteneurArrosage;
+    // Ces champs sont remplis automatiquement depuis UIRig au demarrage (voir ApplyRig).
+    // Ils sont prives : plus rien n'a besoin de les renseigner dans l'inspecteur.
+    private TMP_Text timerText;
+    private TMP_Text dateTimeText;
+    private TMP_Text actionCountText;
+    private ProgressBar progressBar;
+    private GameObject displayCanvas;
+    private GameObject menuPanel;
 
-    private bool radialMenuIsScreenSpace; // AJOUT
+    private GameObject radialMenuRoot;
+    private GameObject conteneurFilterMedia;
+    private GameObject conteneurNBSSArea;
+    private GameObject SC1_Buttons;
+    private GameObject SC2_Buttons;
+    private GameObject conteneurArrosage;
 
-    // MODIFIE : appelle ApplyRig en plus d'assigner Instance
+    private bool radialMenuIsScreenSpace;
+    private Coroutine timerCoroutine;
+
     private void Awake()
     {
         Instance = this;
         ApplyRig();
     }
 
-    // AJOUT : copie les references de la variante d'UI active (simulateur ou casque)
+    // Copie les references de la variante d'UI active (simulateur ou casque)
     private void ApplyRig()
     {
         UIRig rig = UIRig.Active;
@@ -65,6 +68,11 @@ public class UIManager : MonoBehaviour
     public void AddScore(float value)
     {
         progressBar.BarValue += value;
+
+        if (value != 0f)
+        {
+            OnScoreChanged?.Invoke(value);
+        }
     }
 
     public void ShowMessage(string text, float duration, Color color, int priority = 0)
@@ -75,8 +83,7 @@ public class UIManager : MonoBehaviour
     public void OuvrirMenuRadial(Transform cible, string typeObjet, int scenario)
     {
         FermerMenuRadial();
-        // Placement du menu proche du joueur (garder votre méthode PlacerMenuProcheDuJoueur ici)
-        PlacerMenuRadial(cible); // MODIFIE : remplace la ligne radialMenuRoot.transform.position = ...
+        PlacerMenuRadial(cible);
 
         if (typeObjet == "NBSS_area" && scenario != 1)
         {
@@ -90,7 +97,7 @@ public class UIManager : MonoBehaviour
         }
     }
 
-    // AJOUT : placement du menu radial selon le type de Canvas
+    // Placement du menu radial selon le type de Canvas
     private void PlacerMenuRadial(Transform cible)
     {
         Vector3 worldPos = cible.position + new Vector3(0, 0.5f, 0);
@@ -131,8 +138,6 @@ public class UIManager : MonoBehaviour
         SC1_Buttons.SetActive(false);
         SC2_Buttons.SetActive(false);
     }
-
-    private Coroutine timerCoroutine;
 
     public void SetDate(string dateText)
     {

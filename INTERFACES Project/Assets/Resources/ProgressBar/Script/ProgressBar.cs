@@ -16,6 +16,7 @@ public class ProgressBar : MonoBehaviour
     private const float MinValue = 0f;
     private const float MaxValue = 100f;
     private static readonly string[] DecimalFormats = { "F0", "F1", "F2" };
+    private static Sprite fallbackSprite;
 
     // ------------------------------------------------------------------
     // Valeur
@@ -368,11 +369,30 @@ public class ProgressBar : MonoBehaviour
     private void EnsureFillType()
     {
         if (bar == null) return;
+
+        // Une Image de type Filled sans sprite s'affiche pleine : fillAmount est ignoré.
+        // On fournit un sprite blanc de secours (en Play mode seulement, pour ne pas polluer la scène).
+        if (bar.sprite == null && Application.isPlaying)
+        {
+            bar.sprite = GetFallbackSprite();
+            Debug.LogWarning($"[ProgressBar:{name}] L'Image \"{bar.name}\" n'avait pas de Source Image, un sprite blanc de secours est utilisé. Assigne un sprite pour corriger durablement.", this);
+        }
+
         if (bar.type == Image.Type.Filled && bar.fillMethod == Image.FillMethod.Horizontal) return;
 
         bar.type = Image.Type.Filled;
         bar.fillMethod = Image.FillMethod.Horizontal;
         bar.fillOrigin = (int)Image.OriginHorizontal.Left;
+    }
+
+    private static Sprite GetFallbackSprite()
+    {
+        if (fallbackSprite == null)
+        {
+            Texture2D tex = Texture2D.whiteTexture;
+            fallbackSprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+        }
+        return fallbackSprite;
     }
 
     private void FindReferences()
@@ -390,8 +410,18 @@ public class ProgressBar : MonoBehaviour
 
     private T FindChild<T>(string childName) where T : Component
     {
+        // Enfant direct d'abord, puis recherche dans toute la hiérarchie (même objets désactivés)
         Transform t = transform.Find(childName);
-        return t != null ? t.GetComponent<T>() : null;
+        if (t != null)
+        {
+            T direct = t.GetComponent<T>();
+            if (direct != null) return direct;
+        }
+
+        foreach (T c in GetComponentsInChildren<T>(true))
+            if (c.name == childName) return c;
+
+        return null;
     }
 
     private void Log(string message)
@@ -412,7 +442,7 @@ public class ProgressBar : MonoBehaviour
     {
         Debug.Log(
             $"[ProgressBar:{name}] valeur={current:F1} affichée={displayed:F1} alerte={inAlert} " +
-            $"seuil={alertThreshold} bar={(bar != null)} fond={(barBackground != null)} " +
+            $"seuil={alertThreshold} bar={(bar != null)} sprite={(bar != null && bar.sprite != null)} fond={(barBackground != null)} " +
             $"texte={(titleText != null)} son={(alertSound != null)}", this);
     }
 }

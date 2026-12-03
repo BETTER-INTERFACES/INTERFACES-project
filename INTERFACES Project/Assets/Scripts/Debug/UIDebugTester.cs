@@ -242,6 +242,7 @@ public class UIDebugTester : MonoBehaviour
             GUILayout.Label("--- HUD ---");
             if (GUILayout.Button("Actions restantes 3 / 5")) ui.UpdateActionCount(3, 5);
             if (GUILayout.Button("Score +10")) ui.AddScore(10f);
+            if (GUILayout.Button("Score -10")) ui.AddScore(-10f);
             if (GUILayout.Button("Date de test")) ui.SetDate("Jour 1 - 08:00");
             if (GUILayout.Button("Timer 60 s")) ui.DemarrerTimer(60);
             if (GUILayout.Button("Timer stop (0)")) ui.DemarrerTimer(0);

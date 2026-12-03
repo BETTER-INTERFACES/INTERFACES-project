@@ -32,6 +32,9 @@ public class TooltipManager : MonoBehaviour
 
     [SerializeField] private ProgressBar healthBar;
 
+    [Tooltip("Valeur maximale envoyée à SetHealth / AfficherTooltip. 100 si Health va de 0 à 100, 1 si Health va de 0 à 1. La ProgressBar attend toujours 0 à 100, la conversion est faite ici.")]
+    [SerializeField, Min(0.0001f)] private float healthInputMax = 100f;
+
     [Tooltip("Utilisé pour le fondu. Ajouté automatiquement si besoin.")]
     [SerializeField] private CanvasGroup canvasGroup;
 
@@ -114,6 +117,11 @@ public class TooltipManager : MonoBehaviour
     private bool visible;
     private bool hiddenByRadialMenu; // AJOUT
     private Camera cachedMain;
+    private float lastHealthPercent = -1f;
+    private SwaleController targetSwale;
+    private bool healthFromTarget;
+    private bool hasLegacyHealth;   // valeur passée par l'ancienne API, utilisée seulement si aucun SwaleController n'est trouvé
+    private float legacyHealth;
 
     // ------------------------------------------------------------------
     // API publique
@@ -121,8 +129,17 @@ public class TooltipManager : MonoBehaviour
     public bool IsVisible => visible;
     public Transform Target => target;
 
-    /// <summary>Affiche un tooltip simple (sans barre de vie) sur une cible.</summary>
+    /// <summary>
+    /// Affiche un tooltip sur une cible. Si la cible a un SwaleController (sur l'objet ou un parent, sinon un enfant),
+    /// la barre de vie affiche sa valeur Health en direct. Sans SwaleController, la barre est masquée.
+    /// </summary>
     public void Show(string message, Transform targetObject, Vector3? customOffset = null, float? customPush = null)
+    {
+        hasLegacyHealth = false;
+        ShowCore(message, targetObject, customOffset, customPush, true);
+    }
+
+    private void ShowCore(string message, Transform targetObject, Vector3? customOffset, float? customPush, bool healthFromSwale)
     {
         if (canvas == null) return;
 
@@ -135,6 +152,9 @@ public class TooltipManager : MonoBehaviour
 
         bool targetChanged = targetObject != target;
         if (targetChanged) SetTarget(targetObject);
+
+        healthFromTarget = healthFromSwale;
+        if (healthFromTarget) SyncHealthFromTarget();
 
         activeOffset = customOffset ?? offset;
         activePush = customPush ?? pushAway;
@@ -163,17 +183,58 @@ public class TooltipManager : MonoBehaviour
     public void AfficherTooltip(string message, float health, bool isSwale, Transform positionObjet,
         Vector3? customOffset = null, float? customReculCamera = null)
     {
-        SetHealth(isSwale, health);
-        Show(message, positionObjet, customOffset, customReculCamera);
+        // Si la cible a un SwaleController, sa santé est lue en direct (valeur écrite par le SimulationManager).
+        // Le paramètre health ne sert que de secours quand aucun SwaleController n'est trouvé.
+        hasLegacyHealth = isSwale;
+        legacyHealth = health;
+
+        if (!isSwale) SetHealth(false, health);
+        ShowCore(message, positionObjet, customOffset, customReculCamera, isSwale);
     }
 
-    /// <summary>Affiche ou masque la barre de vie et met à jour sa valeur.</summary>
+    /// <summary>
+    /// Affiche ou masque la barre de vie et met à jour sa valeur.
+    /// value est exprimée sur l'échelle healthInputMax (100 par défaut), puis convertie en 0 à 100 pour la ProgressBar.
+    /// </summary>
     public void SetHealth(bool show, float value)
     {
         if (healthBar == null) return;
 
+        if (show)
+        {
+            if (float.IsNaN(value)) value = 0f;
+
+            // Une valeur au dessus du max est écrêtée à 100% : c'est le signe d'une mauvaise échelle
+            if (value > healthInputMax * 1.001f)
+                Debug.LogWarning($"[TooltipManager] Health reçue = {value} mais Health Input Max = {healthInputMax}. La barre sera à 100%. Ajuste Health Input Max à l'échelle réelle de Health.", this);
+
+            float percent = Mathf.Clamp01(value / healthInputMax) * 100f;
+
+            // Valeur d'abord, activation ensuite : la barre ne repasse jamais par l'ancienne valeur
+            if (!Mathf.Approximately(percent, lastHealthPercent) || !healthBar.gameObject.activeSelf)
+            {
+                lastHealthPercent = percent;
+                healthBar.Value = percent;
+                Log($"Health reçue = {value}, envoyée à la barre = {percent:F1}%");
+            }
+        }
+
         if (healthBar.gameObject.activeSelf != show) healthBar.gameObject.SetActive(show);
-        if (show) healthBar.Value = value;
+    }
+
+    /// <summary>Masque la barre de vie pour qu'elle ne garde pas l'état de la cible précédente.</summary>
+    private void ResetHealthBar()
+    {
+        if (healthBar != null && healthBar.gameObject.activeSelf) healthBar.gameObject.SetActive(false);
+        lastHealthPercent = -1f;
+    }
+
+    /// <summary>Lit la santé du SwaleController de la cible courante et met la barre à jour. Sans SwaleController, la barre est masquée.</summary>
+    private void SyncHealthFromTarget()
+    {
+        if (targetSwale != null) SetHealth(true, (float)targetSwale.Health);
+        else if (hasLegacyHealth) SetHealth(true, legacyHealth);
+        else SetHealth(false, 0f);
     }
 
     /// <summary>Masque le tooltip (avec fondu si activé).</summary>
@@ -186,7 +247,11 @@ public class TooltipManager : MonoBehaviour
         Log("Masqué");
 
         if (canvas == null) return;
-        if (canvasGroup == null || fadeDuration <= 0f) canvas.SetActive(false);
+        if (canvasGroup == null || fadeDuration <= 0f)
+        {
+            ResetHealthBar();
+            canvas.SetActive(false);
+        }
     }
 
     /// <summary>Ancienne API, conservée pour compatibilité.</summary>
@@ -230,7 +295,11 @@ public class TooltipManager : MonoBehaviour
         if (visible)
         {
             if (target == null) Hide(); // cible détruite entre-temps
-            else UpdatePlacement(false);
+            else
+            {
+                UpdatePlacement(false);
+                if (healthFromTarget) SyncHealthFromTarget();
+            }
         }
 
         UpdateFade();
@@ -298,6 +367,13 @@ public class TooltipManager : MonoBehaviour
         targetCollider = newTarget.GetComponentInChildren<Collider>();
         targetRenderer = targetCollider == null ? newTarget.GetComponentInChildren<Renderer>() : null;
         velocity = Vector3.zero;
+
+        // Le SwaleController peut être sur l'objet visé, sur un parent, ou sur un enfant
+        targetSwale = newTarget.GetComponentInParent<SwaleController>();
+        if (targetSwale == null) targetSwale = newTarget.GetComponentInChildren<SwaleController>();
+        Log(targetSwale != null
+            ? $"SwaleController trouvé : {targetSwale.swaleId} sur \"{targetSwale.name}\" (Health = {targetSwale.Health})"
+            : $"Pas de SwaleController sur {newTarget.name}");
     }
 
     // ------------------------------------------------------------------
@@ -322,7 +398,11 @@ public class TooltipManager : MonoBehaviour
 
         if (Mathf.Approximately(canvasGroup.alpha, targetAlpha))
         {
-            if (!visible) canvas.SetActive(false);
+            if (!visible)
+            {
+                ResetHealthBar();
+                canvas.SetActive(false);
+            }
             return;
         }
 
@@ -335,6 +415,7 @@ public class TooltipManager : MonoBehaviour
     {
         visible = false;
         target = null;
+        ResetHealthBar();
         if (canvas != null) canvas.SetActive(false);
     }
 
