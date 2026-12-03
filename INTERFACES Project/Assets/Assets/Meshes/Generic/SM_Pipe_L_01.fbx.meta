@@ -7,6 +7,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Arrows
+    second: {fileID: 2100000, guid: ad25c36907e64594daea0fe6963e9b62, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_WoodMetalTrim_01
     second: {fileID: 2100000, guid: 873120745ec1a16499867b0e58f812f5, type: 2}
   materials:
