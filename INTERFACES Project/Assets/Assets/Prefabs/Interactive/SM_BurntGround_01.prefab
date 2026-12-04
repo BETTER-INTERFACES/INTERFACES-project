@@ -10,31 +10,31 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0
+      value: 31.309265
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0
+      value: -0.25
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0
+      value: -58.694824
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 1
+      value: 0.8758449
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalRotation.x
-      value: 0
+      value: -0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 0
+      value: -0.4825927
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalRotation.z
-      value: 0
+      value: -0
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalEulerAnglesHint.x
@@ -42,7 +42,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
+      value: -57.71
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: f7769272c76c1a44483571281b0d4845, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
@@ -59,5 +59,152 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: f7769272c76c1a44483571281b0d4845, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7047705530332720777}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: f7769272c76c1a44483571281b0d4845, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1142827562992167804}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: f7769272c76c1a44483571281b0d4845, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4787756019214396027}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: f7769272c76c1a44483571281b0d4845, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1394389055627805556}
   m_SourcePrefab: {fileID: 100100000, guid: f7769272c76c1a44483571281b0d4845, type: 3}
+--- !u!1 &959540377577993559 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: f7769272c76c1a44483571281b0d4845, type: 3}
+  m_PrefabInstance: {fileID: 113031111157942278}
+  m_PrefabAsset: {fileID: 0}
+--- !u!65 &7047705530332720777
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959540377577993559}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 4.217077, y: 0.6674146, z: 4.359557}
+  m_Center: {x: -0.046149258, y: 0.33232883, z: 9.858714e-11}
+--- !u!114 &1142827562992167804
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959540377577993559}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0de4a92eb84c3c240ba8b5700c31dcb3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRHoverObjetSimple
+  messageAAfficher: "Les feux d\xE9truisent les derni\xE8res plantes r\xE9sistantes
+    et ass\xE8chent encore plus le sol."
+  hoverInteractable: {fileID: 0}
+  hoverCollider: {fileID: 0}
+  tooltipTarget: {fileID: 0}
+  offset: {x: 0, y: 1, z: 0}
+  pushAway: 1
+--- !u!114 &4787756019214396027
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959540377577993559}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8a35f6cfbfba9b548aaa00d52cfe8a50, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Interactables.XRSimpleInteractable
+  m_InteractionManager: {fileID: 0}
+  m_Colliders: []
+  m_InteractionLayers:
+    m_Bits: 1
+  m_DistanceCalculationMode: 1
+  m_SelectMode: 0
+  m_FocusMode: 1
+  m_CustomReticle: {fileID: 0}
+  m_AllowGazeInteraction: 0
+  m_AllowGazeSelect: 0
+  m_OverrideGazeTimeToSelect: 0
+  m_GazeTimeToSelect: 0.5
+  m_OverrideTimeToAutoDeselectGaze: 0
+  m_TimeToAutoDeselectGaze: 3
+  m_AllowGazeAssistance: 0
+  m_FirstHoverEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  m_LastHoverExited:
+    m_PersistentCalls:
+      m_Calls: []
+  m_HoverEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  m_HoverExited:
+    m_PersistentCalls:
+      m_Calls: []
+  m_FirstSelectEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  m_LastSelectExited:
+    m_PersistentCalls:
+      m_Calls: []
+  m_SelectEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  m_SelectExited:
+    m_PersistentCalls:
+      m_Calls: []
+  m_FirstFocusEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  m_LastFocusExited:
+    m_PersistentCalls:
+      m_Calls: []
+  m_FocusEntered:
+    m_PersistentCalls:
+      m_Calls: []
+  m_FocusExited:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Activated:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Deactivated:
+    m_PersistentCalls:
+      m_Calls: []
+  m_StartingHoverFilters: []
+  m_StartingSelectFilters: []
+  m_StartingInteractionStrengthFilters: []
+  m_AutoFindParentInteractableInHierarchy: 0
+  m_ParentInteractableObject: {fileID: 0}
+--- !u!114 &1394389055627805556
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959540377577993559}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e98f1d52f4e84347b3ddb6003329b68, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DesactiverEnVR
+  progressBarObj: {fileID: 0}
+  actionCountText: {fileID: 0}
+  messageAfterSelect: Les cendres acidifient le sol et tuent les micro-organismes.
+  messageHover: 

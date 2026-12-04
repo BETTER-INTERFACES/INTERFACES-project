@@ -6,6 +6,7 @@ using UnityEngine.Serialization;
 /// Tooltip en world space : s'affiche près d'un objet, suit la caméra et reste lisible.
 /// Usage simple :  TooltipManager.Instance.Show("Texte", cible);  puis  TooltipManager.Instance.Hide();
 /// L'ancienne API AfficherTooltip / MasquerTooltip est conservée.
+/// Zone d'infos : ShowInfo / HideInfo ajoutent une zone de texte dans le même panneau (utilisée par VRHoverObjetSimple).
 /// </summary>
 [DisallowMultipleComponent]
 public class TooltipManager : MonoBehaviour
@@ -40,6 +41,13 @@ public class TooltipManager : MonoBehaviour
 
     [Tooltip("Laisser vide pour utiliser Camera.main.")]
     [SerializeField] private Camera playerCamera;
+
+    [Header("Zone d'infos (texte supplémentaire dans le même panneau)")]
+    [Tooltip("Conteneur de la zone d'infos dans le prefab. Il est activé seulement quand une info est demandée. Si vide, le GameObject de Info Text est utilisé.")]
+    [SerializeField] private GameObject infoZone;
+
+    [Tooltip("Texte de la zone d'infos. Détecté automatiquement dans Info Zone si vide.")]
+    [SerializeField] private TMP_Text infoText;
 
     // ------------------------------------------------------------------
     // Placement
@@ -114,7 +122,17 @@ public class TooltipManager : MonoBehaviour
     private Vector3 baseScale = Vector3.one;
     private Vector3 lastAnchor;
     private string lastMessage;
-    private bool visible;
+    private bool mainActive;   // survol principal : message + barre de vie
+    private bool infoActive;   // zone d'infos
+    private bool visible => mainActive || infoActive;
+    private Transform infoTarget;
+    private Collider infoCollider;
+    private Renderer infoRenderer;
+    private Vector3 infoActiveOffset;
+    private float infoActivePush;
+    private string lastInfoMessage;
+    private bool placedOnMain = true;
+    private bool warnedNoInfoText;
     private bool hiddenByRadialMenu; // AJOUT
     private Camera cachedMain;
     private float lastHealthPercent = -1f;
@@ -128,6 +146,7 @@ public class TooltipManager : MonoBehaviour
     // ------------------------------------------------------------------
     public bool IsVisible => visible;
     public Transform Target => target;
+    public Transform InfoTarget => infoTarget;
 
     /// <summary>
     /// Affiche un tooltip sur une cible. Si la cible a un SwaleController (sur l'objet ou un parent, sinon un enfant),
@@ -168,13 +187,10 @@ public class TooltipManager : MonoBehaviour
 
         bool snap = targetChanged || !visible || !canvas.activeSelf;
 
-        if (!canvas.activeSelf)
-        {
-            if (canvasGroup != null) canvasGroup.alpha = fadeDuration > 0f ? 0f : 1f;
-            canvas.SetActive(true);
-        }
+        mainActive = true;
+        ApplyZones();
+        EnsureCanvasActive();
 
-        visible = true;
         UpdatePlacement(snap);
         if (snap) Log($"Affiché sur {target.name}");
     }
@@ -237,25 +253,140 @@ public class TooltipManager : MonoBehaviour
         else SetHealth(false, 0f);
     }
 
-    /// <summary>Masque le tooltip (avec fondu si activé).</summary>
+    /// <summary>Masque le tooltip principal (avec fondu si activé). La zone d'infos reste affichée si elle est active.</summary>
     public void Hide()
     {
-        if (!visible) return;
+        if (!mainActive) return;
 
-        visible = false;
+        mainActive = false;
         target = null;
         Log("Masqué");
 
         if (canvas == null) return;
-        if (canvasGroup == null || fadeDuration <= 0f)
+        FinishSlotChange();
+    }
+
+    /// <summary>
+    /// Masque le tooltip principal seulement si c'est bien cette cible qui l'affiche.
+    /// Évite qu'un hoverExited tardif d'un objet masque le tooltip qu'un autre objet vient d'afficher.
+    /// </summary>
+    public void Hide(Transform onlyIfTarget)
+    {
+        if (onlyIfTarget != null && target != onlyIfTarget) return;
+        Hide();
+    }
+
+    /// <summary>Ancienne API, conservée pour compatibilité.</summary>
+    public void MasquerTooltip() => Hide();
+
+    /// <summary>Ancienne API avec garde sur la cible (voir Hide(Transform)).</summary>
+    public void MasquerTooltip(Transform onlyIfTarget) => Hide(onlyIfTarget);
+
+    /// <summary>
+    /// Affiche la zone d'infos dans le même panneau que le tooltip principal.
+    /// Si le tooltip principal est actif, le panneau reste ancré sur sa cible.
+    /// Sinon le panneau s'ancre sur la cible de l'info, avec l'offset et le recul donnés.
+    /// </summary>
+    public void ShowInfo(string message, Transform targetObject, Vector3? customOffset = null, float? customPush = null)
+    {
+        if (canvas == null) return;
+
+        if (targetObject == null)
+        {
+            Log("ShowInfo ignoré : cible nulle");
+            HideInfo();
+            return;
+        }
+
+        if (infoText == null && !warnedNoInfoText)
+        {
+            warnedNoInfoText = true;
+            Debug.LogWarning("[TooltipManager] Aucune zone d'infos assignée. Ajoute une zone de texte dans le prefab et assigne Info Text.", this);
+        }
+
+        bool wasVisible = visible;
+
+        if (targetObject != infoTarget) SetInfoTarget(targetObject);
+
+        infoActiveOffset = customOffset ?? offset;
+        infoActivePush = customPush ?? pushAway;
+
+        if (infoText != null && !string.Equals(message, lastInfoMessage))
+        {
+            lastInfoMessage = message;
+            infoText.text = message;
+        }
+
+        bool snap = !wasVisible || !canvas.activeSelf;
+
+        infoActive = true;
+        ApplyZones();
+        EnsureCanvasActive();
+
+        Log($"ShowInfo sur {targetObject.name} : texte={(string.IsNullOrEmpty(message) ? "VIDE" : message)}, " +
+            $"infoText={(infoText != null ? infoText.name : "NON ASSIGNE")}, " +
+            $"zone active={(infoZone != null && infoZone.activeInHierarchy)}, manager={name}");
+
+        UpdatePlacement(snap);
+        if (snap) Log($"Infos affichées sur {infoTarget.name}");
+    }
+
+    /// <summary>Masque la zone d'infos. Si onlyIfTarget est donné, ne masque que si c'est cette cible qui l'affiche.</summary>
+    public void HideInfo(Transform onlyIfTarget = null)
+    {
+        if (!infoActive) return;
+        if (onlyIfTarget != null && infoTarget != onlyIfTarget) return;
+
+        infoActive = false;
+        infoTarget = null;
+        Log("Infos masquées");
+
+        if (canvas == null) return;
+        FinishSlotChange();
+    }
+
+    private void EnsureCanvasActive()
+    {
+        if (canvas.activeSelf) return;
+
+        if (canvasGroup != null) canvasGroup.alpha = fadeDuration > 0f ? 0f : 1f;
+        canvas.SetActive(true);
+    }
+
+    /// <summary>
+    /// Active ou désactive les zones selon les sources actives.
+    /// Une zone n'est retirée que si le panneau reste affiché pour l'autre source : pendant un fondu de sortie, le contenu ne change pas.
+    /// </summary>
+    private void ApplyZones()
+    {
+        if (!visible) return;
+
+        if (messageText != null) SetActiveIfNeeded(messageText.gameObject, mainActive);
+        if (infoZone != null) SetActiveIfNeeded(infoZone, infoActive);
+        if (!mainActive) ResetHealthBar();
+    }
+
+    private static void SetActiveIfNeeded(GameObject go, bool active)
+    {
+        if (go.activeSelf != active) go.SetActive(active);
+    }
+
+    /// <summary>Appelé après le retrait d'une source : met les zones à jour, ou masque le panneau si plus rien n'est actif.</summary>
+    private void FinishSlotChange()
+    {
+        ApplyZones();
+
+        if (!visible && (canvasGroup == null || fadeDuration <= 0f))
         {
             ResetHealthBar();
             canvas.SetActive(false);
         }
     }
 
-    /// <summary>Ancienne API, conservée pour compatibilité.</summary>
-    public void MasquerTooltip() => Hide();
+    private Transform GetPlacementTarget()
+    {
+        return (mainActive && target != null) ? target : infoTarget;
+    }
 
     // ------------------------------------------------------------------
     // Cycle de vie Unity
@@ -269,7 +400,7 @@ public class TooltipManager : MonoBehaviour
     {
         if (Instance != null && Instance != this)
         {
-            Debug.LogWarning($"[TooltipManager] Doublon détecté sur \"{name}\", il est détruit.", this);
+            Debug.LogWarning($"[TooltipManager] Doublon détecté : \"{name}\" est détruit, le manager conservé est \"{Instance.name}\". Vérifie que Info Text est assigné sur celui qui est conservé.", this);
             Destroy(gameObject);
             return;
         }
@@ -292,14 +423,14 @@ public class TooltipManager : MonoBehaviour
     {
         if (canvas == null || !canvas.activeSelf) return;
 
+        // Cibles détruites entre-temps
+        if (mainActive && target == null) Hide();
+        if (infoActive && infoTarget == null) HideInfo();
+
         if (visible)
         {
-            if (target == null) Hide(); // cible détruite entre-temps
-            else
-            {
-                UpdatePlacement(false);
-                if (healthFromTarget) SyncHealthFromTarget();
-            }
+            UpdatePlacement(false);
+            if (mainActive && healthFromTarget) SyncHealthFromTarget();
         }
 
         UpdateFade();
@@ -311,15 +442,26 @@ public class TooltipManager : MonoBehaviour
     private void UpdatePlacement(bool snap)
     {
         Camera cam = GetCamera();
-        if (cam == null || target == null) return;
+        bool useMain = mainActive && target != null;
+        Transform placed = useMain ? target : infoTarget;
+        if (cam == null || placed == null) return;
+
+        // Quand la source d'ancrage change (info seule vers tooltip principal ou l'inverse), on saute à la nouvelle position
+        if (useMain != placedOnMain)
+        {
+            snap = true;
+            placedOnMain = useMain;
+        }
 
         Vector3 camPos = cam.transform.position;
-        Vector3 anchor = ComputeAnchor(camPos);
+        Vector3 anchor = useMain
+            ? ComputeAnchor(target, targetCollider, targetRenderer, camPos)
+            : ComputeAnchor(infoTarget, infoCollider, infoRenderer, camPos);
         lastAnchor = anchor;
 
         // MODIFIE : décalage et poussée via WorldPanelPlacement (logique partagée avec le menu radial)
         Vector3 wanted = WorldPanelPlacement.OffsetFromAnchor(
-            anchor, activeOffset, activePush, camPos, cam.transform.forward);
+            anchor, useMain ? activeOffset : infoActiveOffset, useMain ? activePush : infoActivePush, camPos, cam.transform.forward);
 
         // AJOUT : le tooltip recule (sans monter) si le joueur est trop près ou si le tooltip est trop haut
         wanted = WorldPanelPlacement.KeepComfortable(
@@ -355,10 +497,10 @@ public class TooltipManager : MonoBehaviour
     }
 
     // MODIFIE : le calcul est maintenant dans WorldPanelPlacement (partagé avec le menu radial)
-    private Vector3 ComputeAnchor(Vector3 camPos)
+    private Vector3 ComputeAnchor(Transform t, Collider col, Renderer rend, Vector3 camPos)
     {
         return WorldPanelPlacement.ComputeAnchor(
-            target, targetCollider, targetRenderer, camPos, anchorMode == AnchorMode.TopOfBounds);
+            t, col, rend, camPos, anchorMode == AnchorMode.TopOfBounds);
     }
 
     private void SetTarget(Transform newTarget)
@@ -374,6 +516,14 @@ public class TooltipManager : MonoBehaviour
         Log(targetSwale != null
             ? $"SwaleController trouvé : {targetSwale.swaleId} sur \"{targetSwale.name}\" (Health = {targetSwale.Health})"
             : $"Pas de SwaleController sur {newTarget.name}");
+    }
+
+    private void SetInfoTarget(Transform newTarget)
+    {
+        infoTarget = newTarget;
+        infoCollider = newTarget.GetComponentInChildren<Collider>();
+        infoRenderer = infoCollider == null ? newTarget.GetComponentInChildren<Renderer>() : null;
+        velocity = Vector3.zero;
     }
 
     // ------------------------------------------------------------------
@@ -413,8 +563,10 @@ public class TooltipManager : MonoBehaviour
 
     private void HideImmediate()
     {
-        visible = false;
+        mainActive = false;
+        infoActive = false;
         target = null;
+        infoTarget = null;
         ResetHealthBar();
         if (canvas != null) canvas.SetActive(false);
     }
@@ -439,7 +591,19 @@ public class TooltipManager : MonoBehaviour
             if (c != null) canvas = c.gameObject;
         }
 
-        if (messageText == null && canvas != null) messageText = canvas.GetComponentInChildren<TMP_Text>(true);
+        if (infoZone == null && infoText != null) infoZone = infoText.gameObject;
+        if (infoText == null && infoZone != null) infoText = infoZone.GetComponentInChildren<TMP_Text>(true);
+
+        // Le texte principal est le premier TMP_Text qui n'est pas dans la zone d'infos
+        if (messageText == null && canvas != null)
+        {
+            foreach (TMP_Text t in canvas.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (infoZone != null && t.transform.IsChildOf(infoZone.transform)) continue;
+                messageText = t;
+                break;
+            }
+        }
         if (healthBar == null) healthBar = GetComponentInChildren<ProgressBar>(true);
         if (canvasGroup == null && canvas != null) canvasGroup = canvas.GetComponent<CanvasGroup>();
 
@@ -459,7 +623,7 @@ public class TooltipManager : MonoBehaviour
     // ------------------------------------------------------------------
     private void OnDrawGizmos()
     {
-        if (!debug || !Application.isPlaying || !visible || target == null) return;
+        if (!debug || !Application.isPlaying || !visible || GetPlacementTarget() == null) return;
 
         Gizmos.color = Color.cyan;
         Gizmos.DrawWireSphere(lastAnchor, 0.05f);   // point d'ancrage sur l'objet
@@ -486,6 +650,7 @@ public class TooltipManager : MonoBehaviour
         Debug.Log(
             $"[TooltipManager] visible={visible} cible={(target != null ? target.name : "aucune")} " +
             $"canvas={(canvas != null)} texte={(messageText != null)} barre={(healthBar != null)} " +
-            $"fondu={(canvasGroup != null)} camera={(GetCamera() != null)}", this);
+            $"fondu={(canvasGroup != null)} camera={(GetCamera() != null)} " +
+            $"infoText={(infoText != null)} infoActif={infoActive} infoCible={(infoTarget != null ? infoTarget.name : "aucune")}", this);
     }
 }
