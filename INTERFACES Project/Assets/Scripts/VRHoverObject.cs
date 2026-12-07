@@ -3,9 +3,10 @@ using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 /// <summary>
-/// Affiche le tooltip principal (message + barre de vie) quand un controleur survole l'interactable.
+/// Affiche le tooltip principal (message + barre de vie) quand un controleur survole l'interactable
+/// ou la zone de hover transparente (PassThroughHoverZone).
 /// Le script peut etre place sur n'importe quel objet : les champs "Objets references" permettent de pointer
-/// vers un autre interactable / collider (detection du survol) et un autre objet (cible du tooltip).
+/// vers une zone / un autre interactable / collider (detection du survol) et un autre objet (cible du tooltip).
 /// </summary>
 public class VRHoverObjet : MonoBehaviour
 {
@@ -19,6 +20,9 @@ public class VRHoverObjet : MonoBehaviour
     public int idGama;
 
     [Header("Objets references (vide = cet objet)")]
+    [Tooltip("PassThroughHoverZone qui detecte le survol. Prioritaire sur Hover Interactable et Hover Collider.")]
+    public PassThroughHoverZone hoverZone;
+
     [Tooltip("XRSimpleInteractable qui detecte le survol. Prioritaire sur Hover Collider.")]
     public XRSimpleInteractable hoverInteractable;
 
@@ -29,6 +33,7 @@ public class VRHoverObjet : MonoBehaviour
     public Transform tooltipTarget;
 
     private XRSimpleInteractable interactable;
+    private PassThroughHoverZone zone;
     private bool warnedBadName;
 
     private Transform Target => tooltipTarget != null ? tooltipTarget : transform;
@@ -48,10 +53,28 @@ public class VRHoverObjet : MonoBehaviour
 
     void OnEnable()
     {
-        interactable = ResolveInteractable();
+        // Priorite : zone explicite, puis interactable, puis zone presente sur cet objet
+        zone = hoverZone;
+
+        if (zone == null)
+        {
+            interactable = ResolveInteractable();
+            if (interactable == null)
+            {
+                zone = GetComponent<PassThroughHoverZone>();
+            }
+        }
+
+        if (zone != null)
+        {
+            zone.onHoverStarted.AddListener(OnZoneHoverStart);
+            zone.onHoverEnded.AddListener(OnZoneHoverEnd);
+            return;
+        }
+
         if (interactable == null)
         {
-            Debug.LogWarning("[VRHoverObjet] Aucun XRSimpleInteractable trouve. Assigne Hover Interactable ou Hover Collider, ou ajoute un XRSimpleInteractable sur cet objet.", this);
+            Debug.LogWarning("[VRHoverObjet] Aucun survol trouve. Assigne Hover Zone, Hover Interactable ou Hover Collider, ou ajoute un XRSimpleInteractable ou une PassThroughHoverZone sur cet objet.", this);
             return;
         }
 
@@ -61,11 +84,21 @@ public class VRHoverObjet : MonoBehaviour
 
     void OnDisable()
     {
-        if (interactable == null) return;
+        if (zone == null && interactable == null) return;
 
-        interactable.hoverEntered.RemoveListener(OnHoverEnter);
-        interactable.hoverExited.RemoveListener(OnHoverExit);
-        interactable = null;
+        if (zone != null)
+        {
+            zone.onHoverStarted.RemoveListener(OnZoneHoverStart);
+            zone.onHoverEnded.RemoveListener(OnZoneHoverEnd);
+            zone = null;
+        }
+
+        if (interactable != null)
+        {
+            interactable.hoverEntered.RemoveListener(OnHoverEnter);
+            interactable.hoverExited.RemoveListener(OnHoverExit);
+            interactable = null;
+        }
 
         // Si le script est desactive pendant le survol, on retire son tooltip
         if (TooltipManager.Instance != null)
@@ -74,7 +107,32 @@ public class VRHoverObjet : MonoBehaviour
         }
     }
 
+    // Survol via XRSimpleInteractable
     private void OnHoverEnter(HoverEnterEventArgs args)
+    {
+        ShowTooltip();
+    }
+
+    private void OnHoverExit(HoverExitEventArgs args)
+    {
+        // Un autre controleur survole encore cet interactable : on garde l'affichage
+        if (interactable != null && interactable.isHovered) return;
+
+        HideTooltip();
+    }
+
+    // Survol via PassThroughHoverZone (la zone agregue deja tous les controleurs)
+    private void OnZoneHoverStart()
+    {
+        ShowTooltip();
+    }
+
+    private void OnZoneHoverEnd()
+    {
+        HideTooltip();
+    }
+
+    private void ShowTooltip()
     {
         // Valeur de secours : le champ health. Utilisee si le nom de la cible ne suit pas le format "EmptyN"
         // ou si le SimulationManager est absent. Une exception ici bloquerait les autres listeners du meme survol.
@@ -100,11 +158,8 @@ public class VRHoverObjet : MonoBehaviour
         }
     }
 
-    private void OnHoverExit(HoverExitEventArgs args)
+    private void HideTooltip()
     {
-        // Un autre controleur survole encore cet interactable : on garde l'affichage
-        if (interactable != null && interactable.isHovered) return;
-
         // Disable display (seulement si c'est cette cible qui l'affiche)
         if (TooltipManager.Instance != null)
         {

@@ -115,6 +115,7 @@ Material:
     - _AlphaToMask: 1
     - _Alpha_Clip: 0
     - _Alpha_Clip_Value: 0
+    - _Alpha_clip_Threshold: 0.5
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BlendOp: 0
@@ -135,6 +136,7 @@ Material:
     - _Glossiness: 0
     - _GlossinessSource: 0
     - _GlossyReflections: 0
+    - _Hover: 0
     - _Metallic: 0
     - _NormalMap: 1
     - _Normal_Intensity: 0.63

@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using TMPro;
 using System.Collections;
@@ -80,7 +79,7 @@ public class SendingMessages : MonoBehaviour
             Instance.ShowForDuration(
                 msg,
                 duree,
-                couleur ?? Color.black
+                couleur ?? Color.white // Couleur par défaut : blanc
             )
         );
     }

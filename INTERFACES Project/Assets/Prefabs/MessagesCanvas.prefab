@@ -116,6 +116,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SendingMessages
   text: {fileID: 8731469676043191001}
+  messageCanvasGroup: {fileID: 0}
+  fadeDuration: 0.25
 --- !u!1 &5877262768798302052
 GameObject:
   m_ObjectHideFlags: 0
@@ -211,9 +213,9 @@ MonoBehaviour:
   m_fontSize: 35
   m_fontSizeBase: 35
   m_fontWeight: 400
-  m_enableAutoSizing: 0
+  m_enableAutoSizing: 1
   m_fontSizeMin: 18
-  m_fontSizeMax: 40
+  m_fontSizeMax: 35
   m_fontStyle: 1
   m_HorizontalAlignment: 2
   m_VerticalAlignment: 512
