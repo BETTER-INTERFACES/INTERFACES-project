@@ -25,12 +25,34 @@ species unity_linker parent: abstract_unity_linker {
 	// Init position at crossroads
 	list<point> init_locations <- [{100.0, 10.0, 0.0}];
 
+	// Si true : on utilise les prefabs Unity. Si false : on utilise des formes simples (utile pour tester sans les packs d'assets)
+	bool use_prefabs <- false;
+
+	// Tous les chemins de prefabs au meme endroit.
+	// Ils sont relatifs au dossier Assets/Resources du projet Unity, sans extension .prefab
+	map<string, string> prefab_paths <- [
+		"nbss_area"::"Prefabs/NBSSAreaPrefab",
+		"filter_media"::"Prefabs/FilterMediaPrefab",
+		"shrubs_plants"::"Prefabs/FreeVegetation-LowPolyNature/FreeVegetation/Prefabs/Bush_1_1",
+		"flower"::"Prefabs/DEMOLowPolyFlowers/Prefabs/SM_Dandelion_Small",
+		"local_flora"::"Cartoon_Farm_Crops/Prefabs/Standard/Eggplant_Plant",
+		"weeds"::"Prefabs/Parks And Nature Pack/Prefab/GrassE"
+	];
+
+	// Construit l'aspect d'un objet : prefab si disponible, sinon forme geometrique de secours
+	unity_aspect build_aspect(string key, float size, float y_offset, float rot_coeff, float rot_offset, float fallback_height, rgb fallback_color) {
+		if (use_prefabs and (prefab_paths contains_key key)) {
+			return prefab_aspect(prefab_paths[key], size, y_offset, rot_coeff, rot_offset, precision);
+		}
+		return geometry_aspect(fallback_height, fallback_color, precision);
+	}
+
 	init {
 		do define_properties;
 		player_unity_properties <- [up_default];
 		
-		// Background objects to send to unity
-		do add_background_geometries(building, up_building);
+		// Les buildings ne sont plus envoyes a Unity (ils apparaissaient comme de gros cubes gris)
+		//do add_background_geometries(building, up_building);
 	}
 	
 	action define_properties {
@@ -45,11 +67,11 @@ species unity_linker parent: abstract_unity_linker {
 		
 		
 		/* NBSS components */
-		unity_aspect nbss_area_aspect <- prefab_aspect("Prefabs/NBSSAreaPrefab",1.0,0.8,1.0,0.0,precision);
+		unity_aspect nbss_area_aspect <- build_aspect("nbss_area", 1.0, 0.8, 1.0, 0.0, 0.1, #yellow);
 		up_nbss_area <- geometry_properties("nbss_area","nbss_area",nbss_area_aspect,#ray_interactable,false);
 		unity_properties << up_nbss_area;
 		
-		unity_aspect filter_media_aspect <- prefab_aspect("Prefabs/FilterMediaPrefab",1.0,-2.35,1.0,90.0,precision); //geometry_aspect(1.5,#saddlebrown,precision);
+		unity_aspect filter_media_aspect <- build_aspect("filter_media", 1.0, -2.35, 1.0, 90.0, 1.5, #saddlebrown);
 		up_filter_media <- geometry_properties("filter_media","filter_media",filter_media_aspect,#ray_interactable,false);
 		unity_properties << up_filter_media;
 		
@@ -59,15 +81,15 @@ species unity_linker parent: abstract_unity_linker {
 		
 
 		/* Vegetation */
-		unity_aspect shrubs_aspect <- prefab_aspect("Prefabs/FreeVegetation-LowPolyNature/FreeVegetation/Prefabs/Bush_1_1",1.0,0.0,1.0,0.0,precision);
+		unity_aspect shrubs_aspect <- build_aspect("shrubs_plants", 1.0, 0.0, 1.0, 0.0, 1.0, #green);
 		up_shrubs_plants <- geometry_properties("shrubs_plants","shrubs_plants",shrubs_aspect,#ray_interactable,false);
 		unity_properties << up_shrubs_plants;
 	
-		unity_aspect flower_aspect <- prefab_aspect("Prefabs/DEMOLowPolyFlowers/Prefabs/SM_Dandelion_Small",1.0,0.0,1.0,0.0,precision);
+		unity_aspect flower_aspect <- build_aspect("flower", 1.0, 0.0, 1.0, 0.0, 0.3, #pink);
 		up_flower <- geometry_properties("flower","flower",flower_aspect,#no_interaction,false);
 		unity_properties << up_flower;
 		
-		unity_aspect local_flora_aspect <- prefab_aspect("Cartoon_Farm_Crops/Prefabs/Standard/Eggplant_Plant",1.0,-2.0,1.0,0.0,precision);
+		unity_aspect local_flora_aspect <- build_aspect("local_flora", 1.0, -2.0, 1.0, 0.0, 0.5, #darkgreen);
 		up_local_flora <- geometry_properties("local_flora","local_flora",local_flora_aspect,#no_interaction,false);
 		unity_properties << up_local_flora;
 		
@@ -78,15 +100,16 @@ species unity_linker parent: abstract_unity_linker {
 		up_trash <- geometry_properties("trash","trash",trash_aspect,#ray_interactable,false);
 		unity_properties << up_trash;
 		
-		unity_aspect weeds_aspect <- prefab_aspect("Prefabs/Parks And Nature Pack/Prefab/GrassE",1.0,0.0,1.0,0.0,precision);
+		unity_aspect weeds_aspect <- build_aspect("weeds", 1.0, 0.0, 1.0, 0.0, 0.5, #green);
 		up_weeds <- geometry_properties("weeds","weeds",weeds_aspect,#ray_interactable,false);
 		unity_properties << up_weeds;
 		
 		
 		/* Urban environment */
-		unity_aspect building_aspect <- geometry_aspect(10,#gray,precision);
+		// Desactive : les buildings ne sont plus envoyes a Unity
+		/*unity_aspect building_aspect <- geometry_aspect(10,#gray,precision);
 		up_building <- geometry_properties("building","",building_aspect,#no_interaction,false);
-		unity_properties << up_building;
+		unity_properties << up_building;*/
 	}
 	
 	// Dynamic data to send to Unity (interactable objects)
@@ -94,8 +117,10 @@ species unity_linker parent: abstract_unity_linker {
 		//do add_geometries_to_send(shrubs_plants, up_shrubs_plants);
 		do add_geometries_to_send(trash, up_trash);
 		do add_geometries_to_send(weeds, up_weeds);
-		do add_geometries_to_send(flower, up_flower);
-		do add_geometries_to_send(local_flora, up_local_flora);
+		// Les fleurs sont posees a la main dans Unity (SwaleController.flowersGroup) : on ne les envoie plus
+		//do add_geometries_to_send(flower, up_flower);
+		// La flore resistante est posee a la main dans Unity (SwaleController.localFloraGroup) : on ne l'envoie plus
+		//do add_geometries_to_send(local_flora, up_local_flora);
 	}
 	
 	// Send species attributes to Unity as they're updated
@@ -255,7 +280,8 @@ species unity_linker parent: abstract_unity_linker {
 	        target_nbss <- ag_fm.my_NBSS;
 	    }
 	    
-	    if (target_nbss != "") {
+	    // Correction : on compare avec nil (target_nbss est un agent, pas une chaine)
+	    if (target_nbss != nil) {
 	        list<filter_media> fm_valides <- filter_media where (each.my_NBSS = target_nbss);
 	        
 	        agent zone_cible <- one_of(fm_valides);
@@ -280,7 +306,8 @@ species unity_linker parent: abstract_unity_linker {
 	    if (ag != nil) {
 	        target_nbss <- ag.my_NBSS;
 	    }
-	    if (target_nbss != "") {
+	    // Correction : on compare avec nil (target_nbss est un agent, pas une chaine)
+	    if (target_nbss != nil) {
 	    	point loc <- target_nbss.location;
 	    	geometry geom <- target_nbss.shape;
 	    	create flower number: 10 {
@@ -295,13 +322,14 @@ species unity_linker parent: abstract_unity_linker {
 						loc.y - geom.height/2 + (index mod 5) * geom.height/4
 					};
 		    	}
+	    	}
+	    	// Correction : ces instructions etaient dans le bloc create (executees 10 fois), elles sont maintenant executees une seule fois
 			ask nbss_area where (each.my_NBSS = target_nbss) {
 	        	health <- health - 3.0;
 	        }
 			messages <- messages + ["add_to_score":: string(-5)];
 			messages <- messages + ["message_":: "Jolies ! Mais... Est-ce vraiment utile ?"];
 			send_message <- true;
-	    	}
 		}
 	}
 }
