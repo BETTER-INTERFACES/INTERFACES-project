@@ -20,19 +20,8 @@ public class MenuRadialManager : MonoBehaviour
     public GameObject conteneurArrosage;
 
     [Header("Matériaux")]
-    [SerializeField] private Material burntGrassMat;
-    [SerializeField] private Material healthyGrassMat;
-
-    [Header("Paramètres des barrières")]
-    public GameObject prefabSprout;
-    public GameObject prefabMetalFence;
-    public float decalageVersRoute = 2.5f;
-    public float espacementEntreShrubs = 1.0f; //Distance between shrubs
-    public float spaceBetweenFences = 3.0f; //Distance between metal fences
-
-    [Header("Object spawner")]
-    public GameObject prefabSign;
-    public GameObject prefabTree;
+    [Tooltip("Optionnel : materiau de l'herbe jaunie pour l'action Gazon. Sinon, le burntMat du SwaleController est utilise.")]
+    [SerializeField] private Material yellowGrassMat;
 
     // Cette variable va mémoriser l'ID du filter_media sur lequel on a cliqué
     private string idObjetActuel = "";
@@ -182,142 +171,137 @@ public class MenuRadialManager : MonoBehaviour
         
     }
 
-    //Create vegetal or metal fence between the swale and the road
-    public void CreerBarriere(GameObject noueCliquee, GameObject fenceType)
+    // ------------------------------------------------------------------
+    // Contexte de l'action : la noue active est choisie par GameplayManager.SelectionnerNoue
+    // (le menu est ouvert par UIManager.OuvrirMenuRadial, pas par OuvrirMenu ci-dessus).
+    // Les effets visuels utilisent les objets pre-places du SwaleController, plus de Find ni d'Instantiate.
+    // ------------------------------------------------------------------
+
+    private bool TryGetContext(out SwaleController swale, out string nbssId, out string filterId)
     {
-        //Find nearest road
-        GameObject[] toutesLesRoutes = GameObject.FindGameObjectsWithTag("road");
-        if (toutesLesRoutes.Length == 0)
+        swale = null;
+        nbssId = null;
+        filterId = null;
+
+        SwaleController selected = GameplayManager.Instance != null ? GameplayManager.Instance.activeSwale : null;
+        if (selected == null)
         {
-            Debug.LogError("ERREUR : Aucun GameObject avec le tag 'road' trouvé !");
-            return;
+            Debug.LogError("[Menu] Aucune noue active (GameplayManager.activeSwale est vide) : l'objet selectionne n'a pas de SwaleController.");
+            return false;
         }
 
-        GameObject routePlusProche = null;
-        float distanceMinimum = Mathf.Infinity;
-
-        foreach (GameObject route in toutesLesRoutes)
+        int idx = ExtraireIndex(selected.swaleId);
+        if (idx < 0)
         {
-            float distance = Vector3.Distance(noueCliquee.transform.position, route.transform.position);
-            if (distance < distanceMinimum)
-            {
-                distanceMinimum = distance;
-                routePlusProche = route;
-            }
+            Debug.LogError($"[Menu] swaleId invalide sur '{selected.name}' : '{selected.swaleId}'. Attendu : nbss_area0..3 ou filter_media0..3.");
+            return false;
         }
 
-        //Calculate length and orientation of swale
-        Collider col = noueCliquee.GetComponentInChildren<Collider>();
-        float longueurNoue = 10f;
-
-        Vector3 directionLigne = Vector3.right;    // Direction de la haie
-        Vector3 directionDecalage = Vector3.forward; // Direction vers la route
-
-        if (col != null)
-        {
-            float sizeX = col.bounds.size.x;
-            float sizeZ = col.bounds.size.z;
-
-            // On compare les axes pour savoir si la noue est horizontale ou verticale
-            if (sizeX >= sizeZ)
-            {
-                // La noue est HORIZONTALE (plus longue sur l'axe X)
-                longueurNoue = sizeX;
-                directionLigne = Vector3.right; // La ligne de buissons va suivre l'axe X
-
-                // La route est donc soit au Nord (+Z) soit au Sud (-Z)
-                float signeZ = Mathf.Sign(routePlusProche.transform.position.z - noueCliquee.transform.position.z);
-                directionDecalage = new Vector3(0, 0, signeZ);
-            }
-            else
-            {
-                // La noue est VERTICALE (plus longue sur l'axe Z)
-                longueurNoue = sizeZ;
-                directionLigne = Vector3.forward; // La ligne de buissons va suivre l'axe Z
-
-                // La route est donc soit à l'Est (+X) soit à l'Ouest (-X)
-                float signeX = Mathf.Sign(routePlusProche.transform.position.x - noueCliquee.transform.position.x);
-                directionDecalage = new Vector3(signeX, 0, 0);
-            }
-        }
-
-        // Le point central de la barrière
-        Vector3 centreBarriere = noueCliquee.transform.position + (directionDecalage * decalageVersRoute);
-
-        //Spawning the fence
-        float moitie = (longueurNoue - 9f) / 2f;
-        int compteur = 0;
-        Debug.LogWarning(fenceType.name);
-        bool isShrub = fenceType.name.Contains("Plant");
-        Debug.LogWarning(isShrub);
-        float spaceBetweenObjs = isShrub ? espacementEntreShrubs : spaceBetweenFences;
-
-        for (float d = -moitie; d <= moitie; d += spaceBetweenObjs)
-        {
-            // d avance le long de "directionLigne" (soit tout en X, soit tout en Z)
-            Vector3 positionShrub = centreBarriere + (directionLigne * d);
-            Vector3 positionFinale = positionShrub;
-            Quaternion rotationAlignee = Quaternion.LookRotation(directionLigne);
-            if (isShrub)
-            {
-                rotationAlignee = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
-            }
-            else
-            {
-                float decalageCorrectionPivot = 9.0f;
-
-                positionFinale -= (directionLigne * decalageCorrectionPivot);
-                fenceType.transform.localScale = new Vector3(fenceType.transform.localScale.x, 0.3f, fenceType.transform.localScale.z);
-            }
-
-            GameObject newFence = Instantiate(fenceType, positionFinale, rotationAlignee, Scenario2.transform);
-            newFence.tag = "shrubs_plants";
-            compteur++;
-        }
+        // Le numero est commun aux deux elements d'une meme noue dans GAMA
+        nbssId = "nbss_area" + idx;
+        filterId = "filter_media" + idx;
+        swale = TrouverControleurVisuel(selected);
+        return true;
     }
 
-    //Place covers on swale and surrounding area to provide shade
-    public void PoserPaillage(GameObject noueCliquee)
+    // Numero a la fin du swaleId ("filter_media2" -> 2), -1 si absent
+    private static int ExtraireIndex(string id)
     {
-        Material mat = Resources.Load<Material>("Stylize Wood Texture/Materials/Stylize Wood ");
-        noueCliquee.GetComponent<Renderer>().material = mat;
+        if (string.IsNullOrEmpty(id)) return -1;
 
-        int idx = int.Parse(noueCliquee.name.Replace("nbss_area", ""));
-        GameObject fmObj = GameObject.Find("filter_media" + idx);
+        int end = id.Length;
+        int start = end;
+        while (start > 0 && char.IsDigit(id[start - 1])) start--;
+        if (start == end) return -1;
 
-        Vector3 tailleFM = fmObj.GetComponent<Renderer>().bounds.size;
-        GameObject paillageObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        paillageObj.transform.SetParent(Scenario2, true);
-        paillageObj.name = "paillage" + idx;
-        paillageObj.tag = "paillage";
-        paillageObj.transform.localScale = new Vector3(tailleFM.x, 0.2f, tailleFM.z);
-        paillageObj.GetComponent<Renderer>().material = mat;
-        paillageObj.transform.position = noueCliquee.transform.position + new Vector3(0, -2.3f, 0);
+        return int.Parse(id.Substring(start), CultureInfo.InvariantCulture);
     }
 
-    //Remove vegetation from swale
-    public void MowGrass(GameObject swale)
+    private static bool PossedeElementsVisuels(SwaleController c)
     {
-        int idx = int.Parse(swale.name.Replace("nbss_area", ""));
-        GameObject grassObj = GameObject.Find("Grass_NBSS" + idx);
-        grassObj.SetActive(false);
-        
+        return c.vegetalFenceGroup != null || c.metalFenceGroup != null || c.paillageObject != null
+            || c.sensibilisationSign != null || c.plantedTree != null || c.grassObject != null
+            || c.flowersGroup != null || c.localFloraGroup != null
+            || (c.swaleRenderers != null && c.swaleRenderers.Length > 0);
     }
 
-    //Make objects appear if the user chooses to plant/put up a sign
-    public void ObjectSpawner(GameObject obj, Vector3 location, GameObject prefab)
+    // Le SwaleController de l'objet selectionne n'est pas forcement celui qui porte les objets pre-places :
+    // on remonte la hierarchie jusqu'au premier controleur qui en possede.
+    private static SwaleController TrouverControleurVisuel(SwaleController selected)
     {
-        Vector3 spawnLoc = obj.transform.position + location;
-        if (prefab.name.Contains("Plant"))
+        SwaleController c = selected;
+        while (c != null)
         {
-            GameObject newObject = Instantiate(prefab, spawnLoc, obj.transform.rotation * Quaternion.Euler(0f, 180f, 0f), Scenario2);
-            newObject.tag = "sprout";
+            if (PossedeElementsVisuels(c)) return c;
+            Transform parent = c.transform.parent;
+            c = parent != null ? parent.GetComponentInParent<SwaleController>(true) : null;
         }
-        else
+        return selected;
+    }
+
+    // Remonte la hierarchie jusqu'au premier SwaleController dont flowersGroup est renseigne.
+    // Si aucun ne l'est, renvoie le controleur de depart (VerifierReference affichera l'avertissement).
+    private static SwaleController TrouverPorteurFleurs(SwaleController depart)
+    {
+        return TrouverPorteur(depart, c => c.flowersGroup != null);
+    }
+
+    // Meme principe pour la flore resistante (localFloraGroup)
+    private static SwaleController TrouverPorteurFloreLocale(SwaleController depart)
+    {
+        return TrouverPorteur(depart, c => c.localFloraGroup != null);
+    }
+
+    // Remonte la hierarchie jusqu'au premier SwaleController qui verifie la condition, sinon renvoie le depart
+    private static SwaleController TrouverPorteur(SwaleController depart, System.Func<SwaleController, bool> condition)
+    {
+        SwaleController c = depart;
+        while (c != null)
         {
-            GameObject newObject = Instantiate(prefab, spawnLoc, obj.transform.rotation * Quaternion.Euler(0f, 90f, 0f), Scenario2);
+            if (condition(c)) return c;
+            Transform parent = c.transform.parent;
+            c = parent != null ? parent.GetComponentInParent<SwaleController>(true) : null;
+        }
+        return depart;
+    }
+
+    private static void VerifierReference(UnityEngine.Object obj, string nom, SwaleController sc)
+    {
+        if (obj == null)
+            Debug.LogWarning($"[Menu] '{nom}' n'est pas renseigne sur le SwaleController '{sc.name}' : l'effet visuel n'apparaitra pas.");
+    }
+
+    // Compte l'action, met a jour le HUD, ferme le menu et applique la variation de score
+    private void ValiderAction(float scoreDelta)
+    {
+        SimulationManagerInteraction.actionCount += 1;
+
+        if (UIManager.Instance != null)
+        {
+            UIManager.Instance.UpdateActionCount(SimulationManagerInteraction.actionCount, SimulationManagerInteraction.actionLimit);
+            UIManager.Instance.AddScore(scoreDelta);
+        }
+        else if (progressBarObj != null)
+        {
+            progressBarObj.BarValue += scoreDelta;
         }
 
+        FermerMenu();
+    }
+
+    // Materiau de la noue (burntMat / healthyMat du SwaleController) et teinte de l'herbe
+    private static void AppliquerAspect(SwaleController swale, Material mat, Color teinteHerbe)
+    {
+        if (mat != null) swale.AppliquerMateriau(mat);
+        else Debug.LogWarning($"[Menu] Materiau non renseigne sur le SwaleController '{swale.name}' (burntMat / healthyMat).");
+
+        if (swale.grassObject != null)
+        {
+            foreach (Renderer rend in swale.grassObject.GetComponentsInChildren<Renderer>(true))
+            {
+                if (rend != null) rend.material.color = teinteHerbe;
+            }
+        }
     }
 
     //Buttons -> to select, use inside button of controller
@@ -325,70 +309,44 @@ public class MenuRadialManager : MonoBehaviour
     //Button to put up signs for sensibilization
     public void BoutonActionSensibilisation()
     {
-        GameObject obj = GameObject.Find(idObjetActuel);
-        Collider col = obj.GetComponent<Collider>();
-        Vector3 loc = new Vector3(1.0f, 1.0f, 0f);
-        if (col != null)
-        {
-            if (col.bounds.size.x > col.bounds.size.z)
-            {
-                // L'objet est plus large que long (Horizontal)
-                loc = new Vector3(-1f, 0f, -3f);
-                Debug.Log("Objet détecté comme Horizontal");
-            }
-            else
-            {
-                // L'objet est plus long que large (Vertical)
-                loc = new Vector3(3f, 0f, 4f);
-                Debug.Log("Objet détecté comme Vertical");
-            }
-        }
-        ObjectSpawner(obj, loc, prefabSign);
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue + 5f; //Updating progress bar
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+
+        VerifierReference(swale.sensibilisationSign, "sensibilisationSign", swale);
+        swale.ActiverPanneau();
+        ValiderAction(5f);
         SendingMessages.Show("La sensibilisation est la première ligne de défense de la noue.", 7f, Color.green);
-        SimulationManager.Instance.SendMessageToGama(obj.name + ":" + "0"); //Updating swale health
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "0"); //Updating swale health
     }
 
     public void BoutonActionPlanterArbre()
     {
-        GameObject obj = GameObject.Find(idObjetActuel);
-        Collider col = obj.GetComponent<Collider>();
-        Vector3 loc = new Vector3(1.0f, 1.0f, 0f);
-        if (col != null)
-        {
-            if (col.bounds.size.x > col.bounds.size.z)
-            {
-                // L'objet est plus large que long (Horizontal)
-                loc = new Vector3(2f, 0f, 3f);
-                Debug.Log("Objet détecté comme Horizontal");
-            }
-            else
-            {
-                // L'objet est plus long que large (Vertical)
-                loc = new Vector3(-0.5f, 0f, col.bounds.size.z/2 -0.5f);
-                Debug.Log("Objet détecté comme Vertical");
-            }
-        }
-        ObjectSpawner(obj, loc, prefabTree);
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue + 15f;
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+
+        VerifierReference(swale.plantedTree, "plantedTree", swale);
+        swale.ActiverArbre();
+        ValiderAction(15f);
         SendingMessages.Show("Planter des arbres permet de diversifier les strates de cet espace, et apporter un peu d'ombre et de fraîcheur à la noue.", 7f, Color.green);
-        SimulationManager.Instance.SendMessageToGama(obj.name + ":" + "3");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "3");
     }
 
     public void BoutonActionCurage()
     {
-        EnvoyerCommandeGama("curage");
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        EnvoyerCommandeGama("curage", filterId);
     }
 
     public void BoutonActionFlowers()
     {
-        EnvoyerCommandeGama("plant_flowers");
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+
+        // Affichage : fleurs posees a la main dans la scene (comme le paillage).
+        // Le groupe peut etre renseigne sur le SwaleController de la zone ou sur un parent (ex : la racine NBSS).
+        SwaleController porteurFleurs = TrouverPorteurFleurs(swale);
+        VerifierReference(porteurFleurs.flowersGroup, "flowersGroup", porteurFleurs);
+        porteurFleurs.ActiverFleurs();
+
+        // Logique de jeu (sante, score, message) : geree par l'action plant_flowers de GAMA
+        EnvoyerCommandeGama("plant_flowers", nbssId);
     }
 
     //Open submenu to choose at which time to water the plants
@@ -401,179 +359,120 @@ public class MenuRadialManager : MonoBehaviour
 
     public void BoutonActionReplanter()
     {
-        EnvoyerCommandeGama("planter_flore_locale");
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+
+        // Affichage : flore resistante posee a la main dans la scene (comme les fleurs).
+        // Le groupe peut etre renseigne sur le SwaleController de la zone ou sur un parent (ex : la racine NBSS).
+        SwaleController porteurFlore = TrouverPorteurFloreLocale(swale);
+        VerifierReference(porteurFlore.localFloraGroup, "localFloraGroup", porteurFlore);
+        porteurFlore.ActiverFloreLocale();
+
+        // Logique de jeu (sante, score, message) : geree par l'action planter_flore_locale de GAMA
+        EnvoyerCommandeGama("planter_flore_locale", filterId);
     }
 
     public void BoutonActionTondre()
     {
-        GameObject swale = GameObject.Find(idObjetActuel);
-        MowGrass(swale);
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
 
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue - 15f;
+        VerifierReference(swale.grassObject, "grassObject", swale);
+        swale.TondreHerbe();
+        ValiderAction(-15f);
         SendingMessages.Show("Tondre à ras détruit l'ombre naturelle du sol ! L'humidité s'évapore et la biodiversité fuit.", 7f, Color.red);
-        SimulationManager.Instance.SendMessageToGama(swale.name + ":" + "-15");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "-15");
     }
 
     public void BoutonActionPaillage()
     {
-        GameObject zoneAPailler = GameObject.Find(idObjetActuel);
-        if (zoneAPailler != null)
-        {
-            PoserPaillage(zoneAPailler);
-        }
-        else
-        {
-            Debug.LogError("impossible de poser paillage");
-        }
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue + 15f;
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+
+        VerifierReference(swale.paillageObject, "paillageObject", swale);
+        swale.ActiverPaillage();
+        ValiderAction(15f);
         SendingMessages.Show("Le paillage protège le sol de la chaleur et garde l’humidité.", 7f, new Color(119f / 255f, 178f / 255f, 107f / 255f));
-        SimulationManager.Instance.SendMessageToGama(zoneAPailler.name + ":" + "5");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "5");
     }
 
     public void BoutonActionBarriereVeg()
     {
-        GameObject zoneAAmemenager = GameObject.Find(idObjetActuel);
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
 
-        if (zoneAAmemenager != null)
-        {
-            CreerBarriere(zoneAAmemenager, prefabSprout);
-            Debug.Log("barrière créée");
-        }
-        else
-        {
-            Debug.LogWarning("Impossible de retrouver la zone : " + idObjetActuel);
-        }
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue + 20f;
+        VerifierReference(swale.vegetalFenceGroup, "vegetalFenceGroup", swale);
+        swale.ActiverBarriereVegetale();
+        ValiderAction(20f);
         SendingMessages.Show("Les plantes locales protègent la noue du piétinement naturellement, et ralentissent le tassement de la terre.", 7f, new Color(119f / 255f, 178f / 255f, 107f / 255f));
-        SimulationManager.Instance.SendMessageToGama(zoneAAmemenager.name + ":" + "3");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "3");
     }
 
     public void BoutonActionMetalFence()
     {
-        GameObject zoneAAmemenager = GameObject.Find(idObjetActuel);
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
 
-        if (zoneAAmemenager != null)
-        {
-            CreerBarriere(zoneAAmemenager, prefabMetalFence);
-            Debug.Log("barrière créée");
-        }
-        else
-        {
-            Debug.LogWarning("Impossible de retrouver la zone : " + idObjetActuel);
-        }
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue - 5f;
+        VerifierReference(swale.metalFenceGroup, "metalFenceGroup", swale);
+        swale.ActiverBarriereMetal();
+        ValiderAction(-5f);
         SendingMessages.Show("Le grillage bloque les piétons, mais aussi la faune locale ! Privilégiez une barrière végétale (haie).", 7f, Color.yellow);
-        SimulationManager.Instance.SendMessageToGama(zoneAAmemenager.name + ":" + "+10");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "+10");
     }
 
     public void BoutonActionGazon()
     {
-        GameObject noue = GameObject.Find(idObjetActuel);
-        int idx = int.Parse(noue.name.Replace("filter_media", ""));
-        GameObject grass = GameObject.Find("Grass_NBSS" + idx);
-        Material yellowGrassMat = Resources.Load<Material>("Prefabs/FreeVegetation-LowPolyNature/FreeVegetation/Materials/Grass_1");
-        foreach (Transform enfant in grass.transform)
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+
+        VerifierReference(swale.grassObject, "grassObject", swale);
+        if (swale.grassObject != null)
         {
-            // Si ce nombre est inférieur à 50%, on éteint l'objet
-            if (Random.Range(0f, 100f) < 50f)
+            Material mat = yellowGrassMat != null ? yellowGrassMat : swale.burntMat;
+            foreach (Transform enfant in swale.grassObject.transform)
             {
-                enfant.gameObject.SetActive(false);
-            }
-            else
-            {
-                Renderer rend = enfant.GetComponent<Renderer>();
-                if (rend != null)
+                // Une partie de l'herbe disparait, le reste jaunit
+                if (Random.Range(0f, 100f) < 50f)
                 {
-                    rend.sharedMaterial = yellowGrassMat;
+                    enfant.gameObject.SetActive(false);
+                }
+                else
+                {
+                    Renderer rend = enfant.GetComponent<Renderer>();
+                    if (rend != null && mat != null) rend.sharedMaterial = mat;
                 }
             }
         }
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
-        progressBarObj.BarValue = progressBarObj.BarValue - 20f;
+
+        ValiderAction(-20f);
         SendingMessages.Show("Une pelouse classique demande trop d'eau. Il faut privilégier des plantes locales adaptées à la sécheresse !", 7f, Color.red);
-        SimulationManager.Instance.SendMessageToGama("nbss_area" + idx + ":" + "-10");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "-10");
     }
 
     public void BoutonActionArroserMaintenant()
     {
-        GameObject fm = GameObject.Find(idObjetActuel);
-        int idx = int.Parse(fm.name.Replace("filter_media", ""));
-        GameObject nbss_area = GameObject.Find("nbss_area" + idx);
-        GameObject grass = GameObject.Find("Grass_NBSS" + idx);
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
 
-        fm.GetComponent<Renderer>().material = burntGrassMat;
-        nbss_area.GetComponent<Renderer>().material = burntGrassMat;
-        Renderer[] tousLesRenderers = grass.GetComponentsInChildren<Renderer>();
-        foreach (Renderer rend in tousLesRenderers)
-        {
-            if (rend != null)
-            {
-                rend.material.color = Color.black;
-            }
-        }
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        conteneurArrosage.SetActive(false);
-        progressBarObj.BarValue = progressBarObj.BarValue - 5f;
+        AppliquerAspect(swale, swale.burntMat, Color.black);
+        ValiderAction(-5f);
         SendingMessages.Show("Arroser en pleine canicule est un gaspillage : 60% de l'eau s'évapore avant de toucher les racines !", 7f, Color.red);
-        SimulationManager.Instance.SendMessageToGama(nbss_area.name + ":" + "-10");
+        SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "-10");
     }
 
     public void BoutonArroserPlusTardOuTot()
     {
-        GameObject fm = GameObject.Find(idObjetActuel);
-        int idx = int.Parse(fm.name.Replace("filter_media", ""));
-        GameObject nbss_area = GameObject.Find("nbss_area" + idx);
-        GameObject grass = GameObject.Find("Grass_NBSS" + idx);
+        if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
 
-        fm.GetComponent<Renderer>().material = healthyGrassMat;
-        nbss_area.GetComponent<Renderer>().material = healthyGrassMat;
-        Renderer[] tousLesRenderers = grass.GetComponentsInChildren<Renderer>();
-        Color c = new Color(0, 58f / 255f, 0);
-        foreach (Renderer rend in tousLesRenderers)
-        {
-            if (rend != null)
-            {
-                rend.material.color = c;
-            }
-        }
-
-        EnvoyerCommandeGama("water_late_early");
+        AppliquerAspect(swale, swale.healthyMat, new Color(0, 58f / 255f, 0));
+        EnvoyerCommandeGama("water_late_early", filterId);
     }
 
-
-
-    //Notify Gama to execute task
-    private void EnvoyerCommandeGama(string nomActionGama)
+    //Notify Gama to execute task (id = nom de l'agent GAMA attendu par l'action)
+    private void EnvoyerCommandeGama(string nomActionGama, string idAgentGama)
     {
-        if (!string.IsNullOrEmpty(idObjetActuel))
-        {
-            Dictionary<string, string> args = new Dictionary<string, string> {
-                {"id", idObjetActuel }
-            };
+        Dictionary<string, string> args = new Dictionary<string, string> {
+            {"id", idAgentGama }
+        };
 
-            // On envoie l'action à GAMA
-            ConnectionManager.Instance.SendExecutableAsk(nomActionGama, args);
-            Debug.Log($"Action '{nomActionGama}' envoyée pour l'objet : {idObjetActuel}");
-        }
+        // On envoie l'action à GAMA
+        ConnectionManager.Instance.SendExecutableAsk(nomActionGama, args);
+        Debug.Log($"Action '{nomActionGama}' envoyée pour l'objet : {idAgentGama}");
 
-        // On referme le menu après avoir cliqué
-        SimulationManagerInteraction.actionCount += 1;
-        actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        FermerMenu();
+        // Compte l'action et referme le menu (pas de variation de score locale : GAMA envoie add_to_score)
+        ValiderAction(0f);
     }
 }

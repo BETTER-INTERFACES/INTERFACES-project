@@ -144,6 +144,8 @@ private String AgentToSendInfo = "simulation[0].unity_linker[0]";
                         break;
 
                     default:
+                        // DEBUG : permet de voir les erreurs ou réponses du middleware (ex : échec d'un ask)
+                        Debug.Log("ConnectionManager: Message non géré de type '" + type + "' : " + message);
                         break;
                 }
             
@@ -221,6 +223,12 @@ private String AgentToSendInfo = "simulation[0].unity_linker[0]";
 
     public void SendExecutableAsk(string action, Dictionary<string,string> arguments)
     {
+        // DEBUG : on vérifie l'état de la connexion avant d'envoyer
+        if (!IsConnectionState(ConnectionState.AUTHENTICATED))
+        {
+            Debug.LogWarning("ConnectionManager: SendExecutableAsk alors que l'état est " + currentState + " (attendu : AUTHENTICATED). Le message risque d'être ignoré : " + action);
+        }
+
         string argsJSON = JsonConvert.SerializeObject(arguments);
         Dictionary<string, string> jsonExpression = null;
         jsonExpression = new Dictionary<string, string> {
@@ -231,6 +239,9 @@ private String AgentToSendInfo = "simulation[0].unity_linker[0]";
         };
 
         string jsonStringExpression = JsonConvert.SerializeObject(jsonExpression);
+
+        // DEBUG : on affiche exactement ce qui part vers le middleware
+        //Debug.Log("ConnectionManager: SendExecutableAsk -> " + jsonStringExpression);
 
         SendMessageToServer(jsonStringExpression);
 

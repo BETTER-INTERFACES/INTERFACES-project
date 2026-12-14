@@ -77,6 +77,7 @@ public class GameplayManager : MonoBehaviour
     public void SelectionnerNoue(SwaleController swale, string tagObjet, Transform positionObjet)
     {
         activeSwale = swale;
+        Debug.Log($"[Gameplay] SelectionnerNoue : tag='{tagObjet}', scenario={SimulationManagerInteraction.scenario}, swale={(swale != null ? swale.swaleId : "NULL")}");
 
         if (SimulationManagerInteraction.scenario == 1)
         {
@@ -97,7 +98,16 @@ public class GameplayManager : MonoBehaviour
         else if (SimulationManagerInteraction.scenario == 2)
         {
             // Scénario 2 : ouverture du menu radial
+            if (UIManager.Instance == null)
+            {
+                Debug.LogError("[Gameplay] UIManager.Instance est null : impossible d'ouvrir le menu radial.");
+                return;
+            }
             UIManager.Instance.OuvrirMenuRadial(positionObjet, tagObjet, SimulationManagerInteraction.scenario);
+        }
+        else
+        {
+            Debug.Log("[Gameplay] Aucun menu prevu pour le scenario " + SimulationManagerInteraction.scenario);
         }
     }
 

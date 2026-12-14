@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Interactors.Casters;
 
 /// <summary>
@@ -11,7 +13,13 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors.Casters;
 /// - Le collider de ce conteneur est un TRIGGER, donc le rayon physique du Near Far ne s'arrete pas dessus
 ///   et atteint les interactables enfants (hover + selection normaux).
 /// - Le hover du conteneur est calcule ici : on teste si la courbe du rayon (samplePoints du
-///   CurveInteractionCaster) traverse le collider, ou si un enfant est hover.
+///   CurveInteractionCaster) traverse le collider.
+/// - La selection du conteneur est detectee ici aussi : appui sur la gachette (selectInput du
+///   NearFarInteractor) pendant que le rayon traverse la zone et qu'aucun enfant n'est survole.
+///
+/// Evenements : onHoverStarted / onHoverEnded / onSelected.
+/// Le feedback visuel (booleen du materiau) est applique par SimulationManagerInteraction
+/// sur targetRenderer, avec le nom de propriete hoverBoolProperty.
 ///
 /// Mise en place :
 /// 1. Mettre ce script sur le conteneur, avec un Collider (Box, Sphere, Capsule ou MeshCollider convexe) en Is Trigger.
@@ -24,25 +32,35 @@ public class PassThroughHoverZone : MonoBehaviour
 {
     [Header("Detection")]
     [SerializeField] private Collider zoneCollider;
-    [Tooltip("Considere aussi la zone comme hover quand un des interactables enfants est hover (utile pour le near).")]
-    [SerializeField] private bool includeChildHover = true;
+    [Tooltip("Si coche, la zone est aussi consideree comme survolee quand un enfant l'est (les deux sont alors en surbrillance). Decoche : une seule surbrillance a la fois, celle de l'enfant.")]
+    [SerializeField] private bool highlightWhenChildHovered = false;
+    [Tooltip("Interactables qui, lorsqu'ils sont survoles, retirent le hover de la zone (ex: Filter_Media de la meme noue). Si vide, les freres de cet objet qui portent leur propre SwaleController sont utilises automatiquement.")]
+    [SerializeField] private XRBaseInteractable[] exclusiveInteractables = new XRBaseInteractable[0];
     [Tooltip("Delai en secondes entre deux recherches des casters dans la scene.")]
     [SerializeField] private float casterRefreshInterval = 1f;
 
-    [Header("Feedback visuel (optionnel)")]
+    [Header("Selection")]
+    [Tooltip("Declenche onSelected quand la gachette est pressee pendant que le rayon traverse la zone (et qu'aucun enfant n'est survole).")]
+    [SerializeField] private bool enableSelection = true;
+
+    [Header("Feedback visuel")]
+    [Tooltip("Renderer de la zone qui recoit le booleen. Si vide, le Renderer de ce GameObject est utilise.")]
     [SerializeField] private Renderer targetRenderer;
-    [SerializeField] private Color normalColor = Color.white;
-    [SerializeField] private Color hoverColor = Color.cyan;
+    [Tooltip("Nom (Reference) de la propriete Boolean du shader, passee a 1 au survol et a 0 ensuite.")]
+    public string hoverBoolProperty = "_Hover";
 
     [Header("Evenements")]
     public UnityEvent onHoverStarted;
     public UnityEvent onHoverEnded;
+    public UnityEvent onSelected;
 
     public bool IsHovered { get; private set; }
+    public Renderer TargetRenderer => targetRenderer;
 
     private CurveInteractionCaster[] casters = new CurveInteractionCaster[0];
     private XRBaseInteractable[] childInteractables = new XRBaseInteractable[0];
-    private MaterialPropertyBlock propertyBlock;
+    private XRBaseInteractable[] siblingInteractables = new XRBaseInteractable[0];
+    private readonly List<CurveInteractionCaster> raysInside = new List<CurveInteractionCaster>();
     private float nextRefreshTime;
 
     private void Awake()
@@ -54,10 +72,11 @@ public class PassThroughHoverZone : MonoBehaviour
             Debug.LogWarning("PassThroughHoverZone : le collider doit etre en Is Trigger pour laisser passer le rayon.", this);
 
         if (targetRenderer == null)
-            targetRenderer = GetComponentInChildren<Renderer>();
+            targetRenderer = GetComponent<Renderer>();
 
-        propertyBlock = new MaterialPropertyBlock();
-        ApplyColor(normalColor);
+        if (targetRenderer == null)
+            Debug.LogWarning("PassThroughHoverZone : aucun Renderer sur cet objet, renseigne 'Target Renderer' pour avoir le feedback de survol.", this);
+
         RefreshReferences();
     }
 
@@ -69,8 +88,16 @@ public class PassThroughHoverZone : MonoBehaviour
             nextRefreshTime = Time.unscaledTime + casterRefreshInterval;
         }
 
-        bool hovered = IsRayInsideZone() || (includeChildHover && IsAnyChildHovered());
+        UpdateRaysInside();
+
+        bool childHovered = IsAnyChildHovered();
+        bool siblingHovered = IsAnySiblingHovered();
+        bool hovered = siblingHovered ? false : (childHovered ? highlightWhenChildHovered : raysInside.Count > 0);
         SetHovered(hovered);
+
+        // Si un enfant est survole, c'est lui qui recoit la selection (evenements XR normaux)
+        if (enableSelection && !childHovered && !siblingHovered && raysInside.Count > 0)
+            DetectSelection();
     }
 
     private void OnDisable()
@@ -82,6 +109,37 @@ public class PassThroughHoverZone : MonoBehaviour
     {
         casters = FindObjectsByType<CurveInteractionCaster>(FindObjectsSortMode.None);
         childInteractables = GetComponentsInChildren<XRBaseInteractable>(true);
+        siblingInteractables = FindSiblingInteractables();
+    }
+
+    // Interactables de la meme noue (freres) qui ont leur propre SwaleController : le survol de l'un d'eux retire celui de la zone
+    private XRBaseInteractable[] FindSiblingInteractables()
+    {
+        if (exclusiveInteractables != null && exclusiveInteractables.Length > 0)
+            return exclusiveInteractables;
+
+        if (transform.parent == null)
+            return new XRBaseInteractable[0];
+
+        var result = new List<XRBaseInteractable>();
+        foreach (XRBaseInteractable candidate in transform.parent.GetComponentsInChildren<XRBaseInteractable>(true))
+        {
+            if (candidate == null || candidate.transform.IsChildOf(transform)) continue;
+            if (candidate.GetComponent<SwaleController>() == null) continue;
+            result.Add(candidate);
+        }
+        return result.ToArray();
+    }
+
+    private bool IsAnySiblingHovered()
+    {
+        for (int i = 0; i < siblingInteractables.Length; i++)
+        {
+            XRBaseInteractable interactable = siblingInteractables[i];
+            if (interactable != null && interactable.isActiveAndEnabled && interactable.isHovered)
+                return true;
+        }
+        return false;
     }
 
     private bool IsAnyChildHovered()
@@ -95,8 +153,11 @@ public class PassThroughHoverZone : MonoBehaviour
         return false;
     }
 
-    private bool IsRayInsideZone()
+    // Remplit raysInside avec les casters dont la courbe traverse la zone
+    private void UpdateRaysInside()
     {
+        raysInside.Clear();
+
         for (int c = 0; c < casters.Length; c++)
         {
             CurveInteractionCaster caster = casters[c];
@@ -110,10 +171,29 @@ public class PassThroughHoverZone : MonoBehaviour
             for (int i = 0; i < points.Length - 1; i++)
             {
                 if (SegmentTouchesZone(points[i], points[i + 1]))
-                    return true;
+                {
+                    raysInside.Add(caster);
+                    break;
+                }
             }
         }
-        return false;
+    }
+
+    // Gachette pressee cette frame sur l'interactor dont le rayon traverse la zone
+    private void DetectSelection()
+    {
+        for (int i = 0; i < raysInside.Count; i++)
+        {
+            NearFarInteractor interactor = raysInside[i].GetComponentInParent<NearFarInteractor>();
+            if (interactor == null)
+                continue;
+
+            if (interactor.selectInput.ReadWasPerformedThisFrame())
+            {
+                onSelected?.Invoke();
+                return;
+            }
+        }
     }
 
     private bool SegmentTouchesZone(Vector3 start, Vector3 end)
@@ -139,23 +219,10 @@ public class PassThroughHoverZone : MonoBehaviour
             return;
 
         IsHovered = hovered;
-        ApplyColor(hovered ? hoverColor : normalColor);
 
         if (hovered)
             onHoverStarted?.Invoke();
         else
             onHoverEnded?.Invoke();
-    }
-
-    private void ApplyColor(Color color)
-    {
-        if (targetRenderer == null)
-            return;
-
-        targetRenderer.GetPropertyBlock(propertyBlock);
-        // _BaseColor pour URP, _Color pour le pipeline built-in
-        propertyBlock.SetColor("_BaseColor", color);
-        propertyBlock.SetColor("_Color", color);
-        targetRenderer.SetPropertyBlock(propertyBlock);
     }
 }

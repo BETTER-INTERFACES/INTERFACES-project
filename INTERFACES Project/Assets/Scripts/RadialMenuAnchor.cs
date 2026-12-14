@@ -54,6 +54,8 @@ public class RadialMenuAnchor : MonoBehaviour
     private Vector3 baseScale = Vector3.one;
 
     private Transform target;
+    private bool fixedMode;          // position fixe (ShowAt) : pas de suivi d'une cible
+    private Vector3 fixedPosition;
     private Vector3 anchorLocal;   // point final memorise dans le repere de la cible : le menu reste stable
     private Vector3 velocity;
     private bool following;
@@ -123,6 +125,7 @@ public class RadialMenuAnchor : MonoBehaviour
 
         CheckCanvas(cam);
 
+        fixedMode = false;
         target = newTarget;
 
         Collider col = newTarget.GetComponentInChildren<Collider>();
@@ -142,11 +145,35 @@ public class RadialMenuAnchor : MonoBehaviour
         Apply(cam, true);
     }
 
+    /// <summary>
+    /// Place le menu a une position fixe du monde (ex: entre le joueur et l'objet) tout en le declarant ouvert :
+    /// les tooltips l'evitent (OverlapsOpenMenu) et il regarde toujours la camera.
+    /// </summary>
+    public void ShowAt(Vector3 worldPosition)
+    {
+        EnsureInit();
+
+        Camera cam = GetCamera();
+        if (cam == null) return;
+
+        CheckCanvas(cam);
+
+        target = null;
+        fixedMode = true;
+        fixedPosition = worldPosition;
+
+        fadeTimer = 0f;
+        following = true;
+        Active = this;
+        Apply(cam, true);
+    }
+
     /// <summary>Arrete de suivre la cible. Les conteneurs sont masques par MenuRadialManager.</summary>
     public void Hide()
     {
         following = false;
         target = null;
+        fixedMode = false;
         if (Active == this) Active = null; // AJOUT
     }
 
@@ -164,7 +191,7 @@ public class RadialMenuAnchor : MonoBehaviour
     {
         if (!following) return;
 
-        if (target == null)
+        if (target == null && !fixedMode)
         {
             following = false;
             return;
@@ -182,9 +209,11 @@ public class RadialMenuAnchor : MonoBehaviour
         Vector3 camPos = cam.transform.position;
 
         // Recul si le joueur est trop pres ou si le menu est trop haut par rapport a son regard
-        Vector3 wanted = WorldPanelPlacement.KeepComfortable(
-            target.TransformPoint(anchorLocal), camPos, cam.transform.forward,
-            minDistanceFromCamera, maxElevationAngle, maxDistanceFromCamera);
+        Vector3 wanted = fixedMode
+            ? fixedPosition
+            : WorldPanelPlacement.KeepComfortable(
+                target.TransformPoint(anchorLocal), camPos, cam.transform.forward,
+                minDistanceFromCamera, maxElevationAngle, maxDistanceFromCamera);
 
         if (snap || followSmoothTime <= 0f)
         {

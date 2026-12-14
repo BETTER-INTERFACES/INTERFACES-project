@@ -31,6 +31,18 @@ public class UIManager : MonoBehaviour
     private bool radialMenuIsScreenSpace;
     private Coroutine timerCoroutine;
 
+    [Header("Placement du menu radial (casque)")]
+    [Tooltip("Distance souhaitee entre le joueur et le menu (metres)")]
+    [SerializeField] private float menuDistance = 2.2f;
+    [Tooltip("Coche : le menu ne depasse jamais l'objet vise (il se rapproche du joueur si l'objet est proche). Decoche : il est toujours a Menu Distance du joueur.")]
+    [SerializeField] private bool keepInFrontOfObject = false;
+    [Tooltip("Distance minimale quand 'Keep In Front Of Object' est coche (metres)")]
+    [SerializeField] private float menuMinDistance = 1.5f;
+    [Tooltip("Decalage vertical par rapport aux yeux (negatif = plus bas)")]
+    [SerializeField] private float menuHeightOffset = -0.2f;
+    [Tooltip("Decalage lateral par rapport a l'axe joueur / objet (positif = vers la droite)")]
+    [SerializeField] private float menuSideOffset = 0f;
+
     private void Awake()
     {
         Instance = this;
@@ -41,7 +53,11 @@ public class UIManager : MonoBehaviour
     private void ApplyRig()
     {
         UIRig rig = UIRig.Active;
-        if (rig == null) return;
+        if (rig == null)
+        {
+            Debug.LogWarning("UIManager : aucun UIRig actif, toutes les references UI sont vides (menu radial, HUD...).");
+            return;
+        }
 
         timerText = rig.timerText;
         dateTimeText = rig.dateTimeText;
@@ -60,14 +76,21 @@ public class UIManager : MonoBehaviour
         radialMenuIsScreenSpace = rig.radialMenuIsScreenSpace;
     }
 
+    // Vrai si un des conteneurs du menu radial est affiche
+    public bool IsRadialMenuOpen =>
+        (conteneurFilterMedia != null && conteneurFilterMedia.activeSelf)
+        || (conteneurNBSSArea != null && conteneurNBSSArea.activeSelf)
+        || (conteneurArrosage != null && conteneurArrosage.activeSelf);
+
     public void UpdateActionCount(int count, int limit)
     {
+        if (actionCountText == null) return;
         actionCountText.text = $"Actions restantes : {count} / {limit}";
     }
 
     public void AddScore(float value)
     {
-        progressBar.BarValue += value;
+        if (progressBar != null) progressBar.BarValue += value;
 
         if (value != 0f)
         {
@@ -82,18 +105,34 @@ public class UIManager : MonoBehaviour
 
     public void OuvrirMenuRadial(Transform cible, string typeObjet, int scenario)
     {
+        if (radialMenuRoot == null || conteneurFilterMedia == null || conteneurNBSSArea == null)
+        {
+            Debug.LogWarning("UIManager : menu radial non configure dans l'UIRig actif (radialMenuRoot ou conteneurs vides).");
+            return;
+        }
+
         FermerMenuRadial();
+
+        // Le menu doit etre actif lui-meme : FermerMenuRadial ne desactive que les conteneurs
+        radialMenuRoot.SetActive(true);
         PlacerMenuRadial(cible);
 
-        if (typeObjet == "NBSS_area" && scenario != 1)
+        // Comparaison insensible a la casse : les tags Unity sont en minuscules ("nbss_area")
+        string type = string.IsNullOrEmpty(typeObjet) ? "" : typeObjet.ToLowerInvariant();
+
+        if (type == "nbss_area" && scenario != 1)
         {
             conteneurNBSSArea.SetActive(true);
         }
-        else if (typeObjet == "filter_media")
+        else if (type == "filter_media")
         {
             conteneurFilterMedia.SetActive(true);
-            SC1_Buttons.SetActive(scenario == 1);
-            SC2_Buttons.SetActive(scenario == 2);
+            if (SC1_Buttons != null) SC1_Buttons.SetActive(scenario == 1);
+            if (SC2_Buttons != null) SC2_Buttons.SetActive(scenario == 2);
+        }
+        else
+        {
+            Debug.Log($"UIManager : aucun menu pour l'objet '{typeObjet}' dans le scenario {scenario}.");
         }
     }
 
@@ -104,8 +143,10 @@ public class UIManager : MonoBehaviour
 
         if (radialMenuIsScreenSpace)
         {
-            // Screen Space Overlay (simulateur) : la position est en pixels
+            // Screen Space Overlay (simulateur) : la position est en pixels (Menu Distance n'a aucun effet ici)
+            Debug.Log("[Menu] placement simulateur (Screen Space) : les reglages de distance ne s'appliquent pas, le menu suit la position ecran de l'objet.");
             Camera cam = Camera.main;
+            if (cam == null) cam = FindFirstObjectByType<Camera>();
             if (cam == null) return;
 
             Vector3 screenPos = cam.WorldToScreenPoint(worldPos);
@@ -118,25 +159,65 @@ public class UIManager : MonoBehaviour
         }
         else
         {
-            // World Space (casque) : comportement d'origine
-            radialMenuRoot.transform.position = worldPos;
+            // World Space (casque) : le menu se place entre le joueur et l'objet vise, a distance reglable,
+            // et il est declare ouvert aupres de RadialMenuAnchor (les tooltips l'evitent).
+            Camera cam = Camera.main;
+            if (cam == null) cam = FindFirstObjectByType<Camera>();
+            if (cam == null)
+            {
+                radialMenuRoot.transform.position = worldPos;
+                return;
+            }
+
+            Vector3 camPos = cam.transform.position;
+
+            // Point de l'objet le plus proche du joueur : direction fiable meme pour une grande noue
+            Collider col = cible.GetComponentInChildren<Collider>();
+            Vector3 targetPoint = col != null ? col.bounds.ClosestPoint(camPos) : cible.position;
+
+            Vector3 dir = targetPoint - camPos;
+            dir.y = 0f;
+            float distToObject = dir.magnitude;
+            if (distToObject < 1e-3f)
+            {
+                dir = cam.transform.forward;
+                dir.y = 0f;
+            }
+            if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
+            dir.Normalize();
+
+            // Par defaut : toujours a menuDistance du joueur. Option : ne jamais depasser l'objet vise
+            float d = keepInFrontOfObject
+                ? Mathf.Clamp(distToObject - 0.3f, menuMinDistance, menuDistance)
+                : menuDistance;
+            Debug.Log($"[Menu] placement casque : joueur->objet={distToObject:F2} m, distance du menu={d:F2} m (menuDistance={menuDistance:F2}, keepInFrontOfObject={keepInFrontOfObject})");
+
+            Vector3 right = Vector3.Cross(Vector3.up, dir);
+            Vector3 pos = camPos + dir * d + right * menuSideOffset;
+            pos.y = camPos.y + menuHeightOffset;
+
+            RadialMenuAnchor anchor = radialMenuRoot.GetComponent<RadialMenuAnchor>();
+            if (anchor == null) anchor = radialMenuRoot.AddComponent<RadialMenuAnchor>();
+            anchor.ShowAt(pos);
         }
     }
 
     public void OuvrirSousMenuArrosage()
     {
-        conteneurArrosage.SetActive(true);
-        SC1_Buttons.SetActive(false);
-        SC2_Buttons.SetActive(false);
+        if (conteneurArrosage != null) conteneurArrosage.SetActive(true);
+        if (SC1_Buttons != null) SC1_Buttons.SetActive(false);
+        if (SC2_Buttons != null) SC2_Buttons.SetActive(false);
     }
 
     public void FermerMenuRadial()
     {
-        conteneurFilterMedia.SetActive(false);
-        conteneurNBSSArea.SetActive(false);
-        conteneurArrosage.SetActive(false);
-        SC1_Buttons.SetActive(false);
-        SC2_Buttons.SetActive(false);
+        if (RadialMenuAnchor.Active != null) RadialMenuAnchor.Active.Hide();
+
+        if (conteneurFilterMedia != null) conteneurFilterMedia.SetActive(false);
+        if (conteneurNBSSArea != null) conteneurNBSSArea.SetActive(false);
+        if (conteneurArrosage != null) conteneurArrosage.SetActive(false);
+        if (SC1_Buttons != null) SC1_Buttons.SetActive(false);
+        if (SC2_Buttons != null) SC2_Buttons.SetActive(false);
     }
 
     public void SetDate(string dateText)

@@ -53,7 +53,10 @@ public class InterfaceButton : MonoBehaviour
     {
         Debug.Log("Skip to next phase");
 
-        SimulationManager.Instance.SendMessageToGama(ui.progressBar.BarValue.ToString());
+        if (SimulationManager.Instance != null)
+            SimulationManager.Instance.SendMessageToGama(ui.progressBar.BarValue.ToString());
+        else
+            Debug.LogError("[InterfaceButton] SimulationManager.Instance est null");
 
         SendScenarioMessage("skip");
     }
@@ -76,9 +79,25 @@ public class InterfaceButton : MonoBehaviour
 
     private void SendScenarioMessage(string mes)
     {
+        if (ConnectionManager.Instance == null)
+        {
+            Debug.LogError("[InterfaceButton] ConnectionManager.Instance est null, message non envoyé : " + mes);
+            return;
+        }
+
+        string id = ConnectionManager.Instance.GetConnectionId();
+
+        if (string.IsNullOrEmpty(id))
+        {
+            Debug.LogWarning("[InterfaceButton] Connection id vide ou null, GAMA ne saura pas à quel joueur associer le message : " + mes);
+        }
+
         Dictionary<string, string> args = new Dictionary<string, string> {
-            {"id", ConnectionManager.Instance.GetConnectionId() },
+            {"id", id },
             {"mes", mes }};
+
+        Debug.Log("[InterfaceButton] Envoi de receive_message avec id='" + id + "' et mes='" + mes + "'");
+
         ConnectionManager.Instance.SendExecutableAsk("receive_message", args);
     }
 
