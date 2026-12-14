@@ -38,6 +38,15 @@ public class GameplayManager : MonoBehaviour
             return;
         }
 
+        AppliquerAction(data, activeSwale.swaleId);
+    }
+
+    /// <summary>
+    /// Feedback joueur + quota d'actions. Si gamaTargetId est vide, aucun message "id:suffixe" n'est envoye a GAMA
+    /// (utile quand l'action GAMA est appelee directement, comme pour les dechets).
+    /// </summary>
+    private void AppliquerAction(SwaleActionData data, string gamaTargetId)
+    {
         // 1. Mise à jour de la barre de progression UI
         if (UIManager.Instance != null && data.scoreDelta != 0)
         {
@@ -51,9 +60,9 @@ public class GameplayManager : MonoBehaviour
         }
 
         // 3. Notification envoyée à GAMA
-        if (!string.IsNullOrEmpty(data.gamaCommandSuffix))
+        if (!string.IsNullOrEmpty(gamaTargetId) && !string.IsNullOrEmpty(data.gamaCommandSuffix))
         {
-            SimulationManager.Instance.SendMessageToGama($"{activeSwale.swaleId}:{data.gamaCommandSuffix}");
+            SimulationManager.Instance.SendMessageToGama($"{gamaTargetId}:{data.gamaCommandSuffix}");
         }
 
         // 4. Décrémentation du quota d'actions
@@ -68,10 +77,51 @@ public class GameplayManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Ramassage d'un dechet. Deux cas :
+    /// - dechet pose a la main dans Unity (enfant d'un WastePile) : le tas gere l'affichage,
+    ///   et seul le premier ramassage informe GAMA et compte comme une action ;
+    /// - ancien cas, dechet envoye par GAMA (tag trash / weeds) : on le cache et on informe GAMA.
+    /// Dans les deux cas GAMA garde la logique via son action maintenance_remove
+    /// (sante de la noue, niveau d'eau, message).
+    /// </summary>
     public void NettoyerDechet(GameObject dechet)
     {
-        dechet.SetActive(false);
-        ExecuterAction(dataNettoyerDechets);
+        if (dechet == null) return;
+
+        WastePile tas = dechet.GetComponentInParent<WastePile>(true);
+        string idPourGama;
+
+        if (tas != null)
+        {
+            bool premierRamassage = tas.Ramasser(dechet);
+            if (!premierRamassage) return; // nettoyage deja compte : ramassage gratuit, purement visuel
+            idPourGama = tas.swaleId;
+        }
+        else
+        {
+            dechet.SetActive(false);
+            idPourGama = dechet.name;
+        }
+
+        // GAMA : action dediee du unity_linker (le nettoyage n'y est applique qu'une fois)
+        Dictionary<string, string> args = new Dictionary<string, string> { { "id", idPourGama } };
+        ConnectionManager.Instance.SendExecutableAsk("maintenance_remove", args);
+        Debug.Log($"[Gameplay] Dechet ramasse ({dechet.name}) : maintenance_remove envoye a GAMA (id={idPourGama})");
+
+        // Unity : score, message et quota d'actions. Pas de message "id:suffixe" en plus,
+        // maintenance_remove applique deja la sante de la noue cote GAMA.
+        if (dataNettoyerDechets != null)
+        {
+            AppliquerAction(dataNettoyerDechets, null);
+        }
+        else
+        {
+            Debug.LogWarning("[Gameplay] dataNettoyerDechets non renseigne : seule l'action GAMA est appliquee.");
+            SimulationManagerInteraction.actionCount++;
+            if (UIManager.Instance != null)
+                UIManager.Instance.UpdateActionCount(SimulationManagerInteraction.actionCount, SimulationManagerInteraction.actionLimit);
+        }
     }
 
     public void SelectionnerNoue(SwaleController swale, string tagObjet, Transform positionObjet)

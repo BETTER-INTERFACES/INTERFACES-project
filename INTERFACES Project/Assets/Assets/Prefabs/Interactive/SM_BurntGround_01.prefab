@@ -113,6 +113,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRHoverObjetSimple
   messageAAfficher: "Les feux d\xE9truisent les derni\xE8res plantes r\xE9sistantes
     et ass\xE8chent encore plus le sol."
+  hoverZone: {fileID: 0}
   hoverInteractable: {fileID: 0}
   hoverCollider: {fileID: 0}
   tooltipTarget: {fileID: 0}
@@ -208,3 +209,11 @@ MonoBehaviour:
   actionCountText: {fileID: 0}
   messageAfterSelect: Les cendres acidifient le sol et tuent les micro-organismes.
   messageHover: 
+  hoverBoolProperty: _Hover
+  hoverIsKeyword: 0
+  destroyFx: {fileID: 5648950442788105705, guid: e862f6d167d28a848b679320a9613b80, type: 3}
+  destroyFxLifetime: 3
+  hoverSfx: {fileID: 8300000, guid: b319a2e4ff8f5d840b82d8635b645d22, type: 3}
+  hoverSfxVolume: 1
+  destroySfx: {fileID: 8300000, guid: a74d4c8aa23fcdb4eb787590933c836f, type: 3}
+  destroySfxVolume: 1

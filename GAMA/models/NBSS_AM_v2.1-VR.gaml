@@ -115,8 +115,9 @@ species unity_linker parent: abstract_unity_linker {
 	// Dynamic data to send to Unity (interactable objects)
 	reflex send_geometries {
 		//do add_geometries_to_send(shrubs_plants, up_shrubs_plants);
-		do add_geometries_to_send(trash, up_trash);
-		do add_geometries_to_send(weeds, up_weeds);
+		// Les dechets (trash + weeds) du scenario 1 sont poses a la main dans Unity (composant WastePile) : on ne les envoie plus
+		//do add_geometries_to_send(trash, up_trash);
+		//do add_geometries_to_send(weeds, up_weeds);
 		// Les fleurs sont posees a la main dans Unity (SwaleController.flowersGroup) : on ne les envoie plus
 		//do add_geometries_to_send(flower, up_flower);
 		// La flore resistante est posee a la main dans Unity (SwaleController.localFloraGroup) : on ne l'envoie plus
@@ -205,9 +206,12 @@ species unity_linker parent: abstract_unity_linker {
 	}
 	
 	//Scenario 1 interactions
+	// Appelee par Unity quand le joueur ramasse le tas de dechets pose a la main (WastePile).
+	// id = swaleId du tas (ex: "nbss_area0"), il ne correspond plus a un agent : il sert seulement au log.
+	// Le nettoyage n'est applique qu'une seule fois : tant qu'il reste des agents trash/weeds a supprimer.
 	action maintenance_remove(string id) {
-		agent ag <- (trash + weeds) first_with (each.name = id) ;
-		if (ag != nil) {
+		write "maintenance_remove recu de Unity pour : " + id;
+		if (not empty(trash + weeds)) {
 			ask (trash + weeds) {
 	            remove key: self from: myself.geometries_to_send;
 	            do die;

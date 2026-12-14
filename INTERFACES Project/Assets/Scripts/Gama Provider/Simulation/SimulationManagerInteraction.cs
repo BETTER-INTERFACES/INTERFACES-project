@@ -87,6 +87,14 @@ public class SimulationManagerInteraction : SimulationManager
     // Noues (filter_media / nbss_area) : booleen du materiau. Autres objets (dechets...) : ancienne coloration.
     private void SetHoverFeedback(GameObject obj, bool on)
     {
+        // Dechets poses a la main : le tas gere son propre feedback (booleen du materiau + son)
+        WastePile tas = obj.GetComponentInParent<WastePile>(true);
+        if (tas != null)
+        {
+            tas.Survol(obj, on);
+            return;
+        }
+
         Debug.Log($"[Hover] feedback {(on ? "ON" : "OFF")} sur '{obj.name}' : type={GetTypeObjet(obj) ?? "inconnu (ancienne coloration)"}, propriete='{hoverBoolProperty}'");
         // Toute noue (filter_media / nbss_area), meme sans tag ni swaleId renseigne, utilise le booleen du materiau
         bool estNoue = GetTypeObjet(obj) != null || obj.GetComponentInParent<SwaleController>() != null;
@@ -99,6 +107,15 @@ public class SimulationManagerInteraction : SimulationManager
     // Lecture du composant de message sur l'objet s'il existe
     private void ShowHoverMessage(GameObject obj)
     {
+        // Dechets poses a la main : message renseigne sur le WastePile (pas de message une fois ramasses)
+        WastePile tas = obj.GetComponentInParent<WastePile>(true);
+        if (tas != null && !tas.NettoyageCompte && !string.IsNullOrEmpty(tas.messageSurvol))
+        {
+            hoverMessageOwner = obj;
+            SendingMessages.Show(tas.messageSurvol, priorite: -1);
+            return;
+        }
+
         if (obj.TryGetComponent<HoverFeedback>(out var feedback))
         {
             string msg = scenario == 1 ? feedback.messageScenario1 : feedback.messageScenario2;
@@ -163,6 +180,15 @@ public class SimulationManagerInteraction : SimulationManager
     {
         Debug.Log($"[XR] Select sur '{grabbedObject.name}' (tag '{grabbedObject.tag}'), scenario={scenario}, autorisees={interactionsAutorisees}, actions={actionCount}/{actionLimit}, remainingTime={remainingTime}");
 
+        // Dechet pose a la main dont le nettoyage a deja ete compte : ramassage visuel gratuit,
+        // possible meme si le quota d'actions est atteint (pendant le scenario 1 uniquement)
+        WastePile tasDejaCompte = grabbedObject.GetComponentInParent<WastePile>(true);
+        if (tasDejaCompte != null && tasDejaCompte.NettoyageCompte)
+        {
+            if (scenario == 1) tasDejaCompte.Ramasser(grabbedObject);
+            return;
+        }
+
         if (actionCount >= actionLimit) interactionsAutorisees = false;
         if (!interactionsAutorisees || remainingTime > 0.0)
         {
@@ -171,7 +197,7 @@ public class SimulationManagerInteraction : SimulationManager
         }
 
         // Délégation complète au GameplayManager
-        if (grabbedObject.CompareTag("weeds") || grabbedObject.CompareTag("trash"))
+        if (grabbedObject.CompareTag("weeds") || grabbedObject.CompareTag("trash") || grabbedObject.GetComponentInParent<WastePile>(true) != null)
         {
             GameplayManager.Instance.NettoyerDechet(grabbedObject);
         }
@@ -233,6 +259,19 @@ public class SimulationManagerInteraction : SimulationManager
             }
         }
 
+        // Dechets poses a la main (WastePile, scenario 1) : remplacent les agents trash / weeds envoyes par GAMA
+        WastePile[] tas = FindObjectsByType<WastePile>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (WastePile pile in tas)
+        {
+            foreach (var interactable in pile.Interactables)
+            {
+                if (interactable == null || !wired.Add(interactable)) continue;
+                interactable.selectEntered.AddListener(SelectInteraction);
+                interactable.firstHoverEntered.AddListener(HoverEnterInteraction);
+                interactable.lastHoverExited.AddListener(HoverExitInteraction);
+            }
+        }
+
         // Zones pass-through (nbss_area) : hover et selection calcules par la zone elle-meme
         PassThroughHoverZone[] zones = FindObjectsByType<PassThroughHoverZone>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         foreach (PassThroughHoverZone zone in zones)
@@ -244,7 +283,7 @@ public class SimulationManagerInteraction : SimulationManager
             z.onSelected.AddListener(() => OnZoneSelected(z));
         }
 
-        Debug.Log($"[XR] {wired.Count} interactable(s) de la scene branches ({swales.Length} SwaleController trouves), {zones.Length} zone(s) pass-through.");
+        Debug.Log($"[XR] {wired.Count} interactable(s) de la scene branches ({swales.Length} SwaleController trouves, {tas.Length} tas de dechets), {zones.Length} zone(s) pass-through.");
     }
 
     // Diagnostic : decrit un interactable branche (chemin, tag, swaleId, colliders, zone pass-through)
@@ -388,8 +427,9 @@ public class SimulationManagerInteraction : SimulationManager
                 Scenario1.SetActive(true);
                 Scenario2.SetActive(false);
                 UIManager.Instance.SetDate("12 avril\n11:37");
+                ReinitialiserDechets(); // les dechets poses a la main reapparaissent a chaque lancement du scenario 1
                 // Appel LightingManager au lieu de modifier RenderSettings
-                lightingManager?.AppliquerMeteo("Spring");
+                lightingManager?.AppliquerMeteo("Autumn_Fail"); // ambiance pluvieuse (Lighting_Rainy) : pluie torrentielle du scenario 1
                 break;
 
             case "2":
@@ -425,6 +465,13 @@ public class SimulationManagerInteraction : SimulationManager
         }
     }
 
+    // Fait reapparaitre tous les tas de dechets poses a la main (WastePile)
+    private static void ReinitialiserDechets()
+    {
+        foreach (WastePile pile in FindObjectsByType<WastePile>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            pile.Reinitialiser();
+    }
+
     private void ReplacerJoueur()
     {
         CharacterController cc = xrOrigin.GetComponent<CharacterController>();
@@ -438,6 +485,9 @@ public class SimulationManagerInteraction : SimulationManager
     {
         if (nbssMess == null || NBSS_list == null) return;
 
+        if (nbssMess.health == null || nbssMess.health.Count == 0)
+            Debug.LogWarning("[NBSS] Message GAMA recu sans liste 'health' : la sante des noues ne peut pas etre mise a jour.");
+
         // Détermine le nombre d'éléments qu'on peut mettre à jour en toute sécurité
         int count = NBSS_list.Count;
 
@@ -449,15 +499,83 @@ public class SimulationManagerInteraction : SimulationManager
         for (int i = 0; i < count; i++)
         {
             GameObject nbssGo = NBSS_list[i];
-            if (nbssGo == null) continue;
+            SwaleController swale = null;
 
-            if (nbssGo.TryGetComponent<SwaleController>(out SwaleController swale))
+            if (nbssGo != null && nbssGo.TryGetComponent<SwaleController>(out swale))
             {
-                swale.WaterLevel   = nbssMess.water_level[i];
-                swale.Health       = nbssMess.health[i];
-                swale.SedimentsFM  = nbssMess.fm_sediments[i];
-                swale.FQTFM        = nbssMess.fqt_fm[i];
+                if (nbssMess.water_level != null) swale.WaterLevel  = nbssMess.water_level[i];
+                if (nbssMess.health != null)      swale.Health      = nbssMess.health[i];
+                if (nbssMess.fm_sediments != null) swale.SedimentsFM = nbssMess.fm_sediments[i];
+                if (nbssMess.fqt_fm != null)      swale.FQTFM       = nbssMess.fqt_fm[i];
+                swale.MettreAJourSediments();
             }
+
+            // Sante : le tooltip lit la valeur Health du SwaleController de l'objet survole
+            // (filter_media<i> / nbss_area<i>), qui n'est pas forcement celui de NBSS_list[i].
+            // On la recopie donc sur tous les SwaleController de la noue, et dans le dictionnaire du SimulationManager.
+            if (nbssMess.health != null)
+                MettreAJourSanteNoue(i, nbssMess.health[i], swale);
+
+            // Visuel des sediments : il peut etre renseigne sur un autre SwaleController de la meme noue
+            // (ex: celui du filtre "filter_media0" plutot que celui de NBSS_list[0])
+            if (nbssMess.fm_sediments != null)
+                MettreAJourSedimentsNoue(i, nbssMess.fm_sediments[i]);
+        }
+
+        if (!santeDiagnostiquee && nbssMess.health != null && nbssMess.health.Count > 0)
+        {
+            santeDiagnostiquee = true;
+            Debug.Log($"[NBSS] Sante recue de GAMA : [{string.Join(", ", nbssMess.health)}] ({count} noue(s) mises a jour, NBSS_list = {NBSS_list.Count})");
+        }
+    }
+
+    private SwaleController[] tousLesSwales;
+    private bool santeDiagnostiquee;
+
+    // Liste de tous les SwaleController de la scene (actifs ou non). Recalculee si un element a ete detruit.
+    private SwaleController[] GetTousLesSwales()
+    {
+        bool aRafraichir = tousLesSwales == null;
+        if (!aRafraichir)
+        {
+            foreach (SwaleController sc in tousLesSwales)
+                if (sc == null) { aRafraichir = true; break; }
+        }
+        if (aRafraichir)
+            tousLesSwales = FindObjectsByType<SwaleController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        return tousLesSwales;
+    }
+
+    // Vrai si le SwaleController appartient a la noue n° index (swaleId "filter_media<index>" ou "nbss_area<index>")
+    private static bool EstDeLaNoue(SwaleController sc, int index)
+    {
+        if (sc == null || string.IsNullOrEmpty(sc.swaleId)) return false;
+        string id = sc.swaleId.Trim();
+        return id == "filter_media" + index || id == "nbss_area" + index;
+    }
+
+    // Applique la sante de la noue n° index a tous ses SwaleController, et au dictionnaire healthDic
+    // (utilise par VRHoverObject quand la cible n'a pas de SwaleController)
+    private void MettreAJourSanteNoue(int index, double sante, SwaleController dejaMisAJour)
+    {
+        healthDic["nbss_area" + index] = (float)sante;
+
+        foreach (SwaleController sc in GetTousLesSwales())
+        {
+            if (sc == dejaMisAJour || !EstDeLaNoue(sc, index)) continue;
+            sc.Health = sante;
+        }
+    }
+
+    // Applique la quantite de sediments a tous les SwaleController de la noue n° index
+    // (swaleId "filter_media<index>" ou "nbss_area<index>") qui ont un sedimentObject renseigne
+    private void MettreAJourSedimentsNoue(int index, double sediments)
+    {
+        foreach (SwaleController sc in GetTousLesSwales())
+        {
+            if (sc == null || sc.sedimentObject == null || !EstDeLaNoue(sc, index)) continue;
+            sc.SedimentsFM = sediments;
+            sc.MettreAJourSediments();
         }
     }
     
