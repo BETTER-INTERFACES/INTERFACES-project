@@ -7072,6 +7072,10 @@ MonoBehaviour:
   messageAAfficher: Noue d'infiltration
   health: 0.5
   idGama: 0
+  hoverZone: {fileID: 0}
+  hoverInteractable: {fileID: 0}
+  hoverCollider: {fileID: 0}
+  tooltipTarget: {fileID: 0}
 --- !u!65 &3984812803503980717
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -7662,6 +7666,10 @@ MonoBehaviour:
   messageAAfficher: Noue de transit
   health: 0.5
   idGama: 0
+  hoverZone: {fileID: 0}
+  hoverInteractable: {fileID: 0}
+  hoverCollider: {fileID: 0}
+  tooltipTarget: {fileID: 0}
 --- !u!65 &2876103355446851540
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -11313,6 +11321,10 @@ MonoBehaviour:
   messageAAfficher: Noue d'infiltration
   health: 0.5
   idGama: 0
+  hoverZone: {fileID: 0}
+  hoverInteractable: {fileID: 0}
+  hoverCollider: {fileID: 0}
+  tooltipTarget: {fileID: 0}
 --- !u!65 &4899463890876683366
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -22322,6 +22334,10 @@ MonoBehaviour:
   messageAAfficher: Noue de transit
   health: 0.5
   idGama: 0
+  hoverZone: {fileID: 0}
+  hoverInteractable: {fileID: 0}
+  hoverCollider: {fileID: 0}
+  tooltipTarget: {fileID: 0}
 --- !u!65 &3809681105411886902
 BoxCollider:
   m_ObjectHideFlags: 0

@@ -136,6 +136,7 @@ Material:
     - _Glossiness: 0
     - _GlossinessSource: 0
     - _GlossyReflections: 0
+    - _Hover: 0
     - _Metallic: 0
     - _NormalMap: 1
     - _Normal_Intensity: 10
