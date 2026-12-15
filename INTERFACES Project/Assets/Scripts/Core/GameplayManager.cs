@@ -16,7 +16,7 @@ public class GameplayManager : MonoBehaviour
     public SwaleActionData dataArroserMaintenant;
     public SwaleActionData dataArroserPlusTard;
     public SwaleActionData dataNettoyerDechets;
-    public SwaleActionData dataCurage; // <-- Ajoute cette ligne
+    public SwaleActionData dataCurage; // suffixe "curage" : appelle l'action curage de GAMA
 
     // Mémorise la noue activement sélectionnée par le joueur
     [HideInInspector] public SwaleController activeSwale;
@@ -60,9 +60,22 @@ public class GameplayManager : MonoBehaviour
         }
 
         // 3. Notification envoyée à GAMA
+        //    - suffixe numerique (ex: "-15") : message "id:valeur", GAMA ajoute la valeur a la sante de la noue ;
+        //    - suffixe texte (ex: "curage", "water_late_early") : c'est le nom d'une action du unity_linker GAMA,
+        //      appelee directement avec l'id de la noue (avant, ces actions n'etaient jamais executees dans GAMA).
         if (!string.IsNullOrEmpty(gamaTargetId) && !string.IsNullOrEmpty(data.gamaCommandSuffix))
         {
-            SimulationManager.Instance.SendMessageToGama($"{gamaTargetId}:{data.gamaCommandSuffix}");
+            string suffixe = data.gamaCommandSuffix.Trim();
+            if (EstUnNombre(suffixe))
+            {
+                SimulationManager.Instance.SendMessageToGama($"{gamaTargetId}:{suffixe}");
+            }
+            else
+            {
+                Dictionary<string, string> args = new Dictionary<string, string> { { "id", gamaTargetId } };
+                ConnectionManager.Instance.SendExecutableAsk(suffixe, args);
+                Debug.Log($"[Gameplay] Action GAMA '{suffixe}' envoyee (id={gamaTargetId})");
+            }
         }
 
         // 4. Décrémentation du quota d'actions
@@ -124,6 +137,39 @@ public class GameplayManager : MonoBehaviour
         }
     }
 
+    // Vrai si le texte est un nombre ("5", "-15", "2.5" ou "2,5")
+    private static bool EstUnNombre(string texte)
+    {
+        return float.TryParse(texte.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                              System.Globalization.CultureInfo.InvariantCulture, out _);
+    }
+
+    /// <summary>
+    /// Scenario 1 : curage du filtre filterId (ex: "filter_media0"). Appelee au clic sur un filtre ou sur ses sediments.
+    /// GAMA (action curage) remet les sediments a 0 si ce filtre etait colmate : le visuel disparait a la mise a jour suivante.
+    /// </summary>
+    public void CurerFiltre(string filterId)
+    {
+        if (string.IsNullOrEmpty(filterId))
+        {
+            Debug.LogWarning("[Gameplay] CurerFiltre : id du filtre vide, curage ignore.");
+            return;
+        }
+
+        if (dataCurage != null)
+        {
+            AppliquerAction(dataCurage, filterId);
+            return;
+        }
+
+        // Fallback direct vers GAMA si pas de ScriptableObject pour le curage
+        Dictionary<string, string> args = new Dictionary<string, string> { { "id", filterId } };
+        ConnectionManager.Instance.SendExecutableAsk("curage", args);
+        SimulationManagerInteraction.actionCount++;
+        if (UIManager.Instance != null)
+            UIManager.Instance.UpdateActionCount(SimulationManagerInteraction.actionCount, SimulationManagerInteraction.actionLimit);
+    }
+
     public void SelectionnerNoue(SwaleController swale, string tagObjet, Transform positionObjet)
     {
         activeSwale = swale;
@@ -132,18 +178,7 @@ public class GameplayManager : MonoBehaviour
         if (SimulationManagerInteraction.scenario == 1)
         {
             // Scénario 1 : action de curage directe sans menu radial
-            if (dataCurage != null)
-            {
-                ExecuterAction(dataCurage);
-            }
-            else
-            {
-                // Fallback direct vers GAMA si pas de ScriptableObject pour le curage
-                Dictionary<string, string> args = new Dictionary<string, string> { { "id", swale != null ? swale.swaleId : "" } };
-                ConnectionManager.Instance.SendExecutableAsk("curage", args);
-                SimulationManagerInteraction.actionCount++;
-                UIManager.Instance.UpdateActionCount(SimulationManagerInteraction.actionCount, SimulationManagerInteraction.actionLimit);
-            }
+            CurerFiltre(swale != null ? swale.swaleId : null);
         }
         else if (SimulationManagerInteraction.scenario == 2)
         {

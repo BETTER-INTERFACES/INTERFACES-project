@@ -87,6 +87,14 @@ public class SimulationManagerInteraction : SimulationManager
     // Noues (filter_media / nbss_area) : booleen du materiau. Autres objets (dechets...) : ancienne coloration.
     private void SetHoverFeedback(GameObject obj, bool on)
     {
+        // Sediments vises directement (seulement s'ils ont un collider) : ils gerent leur propre feedback
+        SedimentPile sediments = obj.GetComponentInParent<SedimentPile>(true);
+        if (sediments != null)
+        {
+            sediments.Survol(on);
+            return;
+        }
+
         // Dechets poses a la main : le tas gere son propre feedback (booleen du materiau + son)
         WastePile tas = obj.GetComponentInParent<WastePile>(true);
         if (tas != null)
@@ -99,7 +107,14 @@ public class SimulationManagerInteraction : SimulationManager
         // Toute noue (filter_media / nbss_area), meme sans tag ni swaleId renseigne, utilise le booleen du materiau
         bool estNoue = GetTypeObjet(obj) != null || obj.GetComponentInParent<SwaleController>() != null;
         if (estNoue)
+        {
             HoverMaterialFeedback.Set(ResolveHoverRenderers(obj), hoverBoolProperty, on, obj);
+
+            // Filtre recouvert de sediments : le filtre est cache sous les sediments, son surlignage ne se voit pas.
+            // On surligne donc aussi les sediments (a l'entree seulement s'ils sont visibles, toujours a la sortie).
+            SedimentPile sedFiltre = SedimentsDuFiltre(obj, !on);
+            if (sedFiltre != null) sedFiltre.Survol(on);
+        }
         else
             SimulationManagerSolo.ChangeColor(obj, on ? Color.blue : Color.white);
     }
@@ -107,6 +122,17 @@ public class SimulationManagerInteraction : SimulationManager
     // Lecture du composant de message sur l'objet s'il existe
     private void ShowHoverMessage(GameObject obj)
     {
+        // Sediments (vises directement, ou filtre survole alors que ses sediments sont visibles) :
+        // quantite recue de GAMA, etat du filtre, et ce que le joueur peut faire
+        SedimentPile sediments = obj.GetComponentInParent<SedimentPile>(true);
+        if (sediments == null) sediments = SedimentsDuFiltre(obj, false);
+        if (sediments != null)
+        {
+            hoverMessageOwner = obj;
+            SendingMessages.Show(sediments.MessageSurvol(), priorite: -1);
+            return;
+        }
+
         // Dechets poses a la main : message renseigne sur le WastePile (pas de message une fois ramasses)
         WastePile tas = obj.GetComponentInParent<WastePile>(true);
         if (tas != null && !tas.NettoyageCompte && !string.IsNullOrEmpty(tas.messageSurvol))
@@ -125,6 +151,22 @@ public class SimulationManagerInteraction : SimulationManager
                 SendingMessages.Show(msg, priorite: -1);
             }
         }
+    }
+
+    // Sediments du filtre (filter_media) survole. inclureCaches = false : seulement s'ils sont affiches.
+    // Null si l'objet n'est pas un filtre ou si sa noue n'a pas de visuel de sediments.
+    private static SedimentPile SedimentsDuFiltre(GameObject obj, bool inclureCaches)
+    {
+        if (obj == null || GetTypeObjet(obj) != "filter_media") return null;
+
+        SwaleController sc = obj.GetComponentInParent<SwaleController>();
+        if (sc == null) return null;
+
+        GameObject sed = sc.ResoudreSediments();
+        if (sed == null) return null;
+        if (!inclureCaches && !sed.activeInHierarchy) return null;
+
+        return SedimentPile.Preparer(sed, sc.Index);
     }
 
     // Renderers a faire reagir au survol, par ordre de priorite :
@@ -193,6 +235,22 @@ public class SimulationManagerInteraction : SimulationManager
         if (!interactionsAutorisees || remainingTime > 0.0)
         {
             Debug.Log($"[XR] Select REJETE : interactionsAutorisees={interactionsAutorisees}, actions={actionCount}/{actionLimit}, remainingTime={remainingTime}");
+            PhaseIndicator.Instance.SignalerActionRefusee(); // rappelle au joueur la phase en cours
+            return;
+        }
+
+        // Sediments : viser les sediments revient a viser le filtre de la meme noue (curage en scenario 1).
+        // A tester avant GetTypeObjet : leur SwaleController parent est celui de la zone (nbss_area), pas du filtre.
+        SedimentPile sediments = grabbedObject.GetComponentInParent<SedimentPile>(true);
+        if (sediments != null)
+        {
+            SwaleController filtre = sediments.TrouverSwaleFiltre();
+            if (filtre != null)
+                GameplayManager.Instance.SelectionnerNoue(filtre, "filter_media", grabbedObject.transform);
+            else if (scenario == 1)
+                GameplayManager.Instance.CurerFiltre("filter_media" + sediments.IndexNoue);
+            else
+                Debug.LogWarning($"[XR] Sediments '{grabbedObject.name}' : aucun SwaleController 'filter_media{sediments.IndexNoue}' trouve.");
             return;
         }
 
@@ -240,6 +298,30 @@ public class SimulationManagerInteraction : SimulationManager
         var wired = new HashSet<UnityEngine.XR.Interaction.Toolkit.Interactables.XRBaseInteractable>();
         SwaleController[] swales = FindObjectsByType<SwaleController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
 
+        // Sediments : leur collider bloquait le rayon sans rien faire. On les rend interactables
+        // (survol + clic = filtre de la meme noue) avant de brancher les evenements ci-dessous.
+        var piles = new List<SedimentPile>();
+        foreach (SwaleController sc in swales)
+        {
+            GameObject sedObj = sc.ResoudreSediments();
+            if (sedObj == null) continue;
+            SedimentPile pile = SedimentPile.Preparer(sedObj, sc.Index);
+            if (pile != null && !piles.Contains(pile)) piles.Add(pile);
+        }
+        foreach (SedimentPile pile in FindObjectsByType<SedimentPile>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            pile.Initialiser();
+            if (!piles.Contains(pile)) piles.Add(pile);
+        }
+        foreach (SedimentPile pile in piles)
+        {
+            var interactable = pile.Interactable;
+            if (interactable == null || !wired.Add(interactable)) continue;
+            interactable.selectEntered.AddListener(SelectInteraction);
+            interactable.firstHoverEntered.AddListener(HoverEnterInteraction);
+            interactable.lastHoverExited.AddListener(HoverExitInteraction);
+        }
+
         foreach (SwaleController sc in swales)
         {
             var interactables = sc.GetComponentsInChildren<UnityEngine.XR.Interaction.Toolkit.Interactables.XRBaseInteractable>(true);
@@ -283,7 +365,7 @@ public class SimulationManagerInteraction : SimulationManager
             z.onSelected.AddListener(() => OnZoneSelected(z));
         }
 
-        Debug.Log($"[XR] {wired.Count} interactable(s) de la scene branches ({swales.Length} SwaleController trouves, {tas.Length} tas de dechets), {zones.Length} zone(s) pass-through.");
+        Debug.Log($"[XR] {wired.Count} interactable(s) de la scene branches ({swales.Length} SwaleController trouves, {piles.Count} visuel(s) de sediments, {tas.Length} tas de dechets), {zones.Length} zone(s) pass-through.");
     }
 
     // Diagnostic : decrit un interactable branche (chemin, tag, swaleId, colliders, zone pass-through)
@@ -379,6 +461,7 @@ public class SimulationManagerInteraction : SimulationManager
         if (!string.IsNullOrEmpty(message.message_))
         {
             SendingMessages.Show(message.message_);
+            PhaseIndicator.Instance.NoterMessageScenario(); // le message de phase s'affichera apres celui-ci
         }
 
         // Changement de phase
@@ -403,6 +486,9 @@ public class SimulationManagerInteraction : SimulationManager
 
         // Gestion des scénarios et transitions météo
         TraiterScenario(message.scenario);
+
+        // Phase en cours : texte du HUD + message apres ceux du scenario
+        PhaseIndicator.Instance.Appliquer(message.scenario, message.phase);
     }
 
     private void TraiterScenario(string codeScenario)
@@ -428,6 +514,7 @@ public class SimulationManagerInteraction : SimulationManager
                 Scenario2.SetActive(false);
                 UIManager.Instance.SetDate("12 avril\n11:37");
                 ReinitialiserDechets(); // les dechets poses a la main reapparaissent a chaque lancement du scenario 1
+                SedimentPile.ReinitialiserAlertes(); // l'alerte "filtre colmate" pourra de nouveau s'afficher
                 // Appel LightingManager au lieu de modifier RenderSettings
                 lightingManager?.AppliquerMeteo("Autumn_Fail"); // ambiance pluvieuse (Lighting_Rainy) : pluie torrentielle du scenario 1
                 break;
@@ -568,12 +655,13 @@ public class SimulationManagerInteraction : SimulationManager
     }
 
     // Applique la quantite de sediments a tous les SwaleController de la noue n° index
-    // (swaleId "filter_media<index>" ou "nbss_area<index>") qui ont un sedimentObject renseigne
+    // (swaleId "filter_media<index>" ou "nbss_area<index>") qui ont un visuel de sediments
+    // (sedimentObject renseigne, ou enfant "Sediment..." trouve automatiquement)
     private void MettreAJourSedimentsNoue(int index, double sediments)
     {
         foreach (SwaleController sc in GetTousLesSwales())
         {
-            if (sc == null || sc.sedimentObject == null || !EstDeLaNoue(sc, index)) continue;
+            if (sc == null || !EstDeLaNoue(sc, index) || sc.ResoudreSediments() == null) continue;
             sc.SedimentsFM = sediments;
             sc.MettreAJourSediments();
         }

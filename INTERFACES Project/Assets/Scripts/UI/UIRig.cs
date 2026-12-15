@@ -19,6 +19,8 @@ public class UIRig : MonoBehaviour
     public TMP_Text dateTimeText;
     public TMP_Text actionCountText;
     public ProgressBar progressBar;
+    [Tooltip("Texte de la phase en cours (Observation, Action...). A placer au-dessus de la barre potentiel de biodiversite.")]
+    public TMP_Text phaseText;
 
     [Header("Panels")]
     public GameObject displayCanvas;
