@@ -1385,6 +1385,96 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: ca2536d26cd021143a7dc62669049a16, type: 3}
+--- !u!1 &32284795
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 32284796}
+  - component: {fileID: 32284797}
+  m_Layer: 0
+  m_Name: HoverIndicator
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &32284796
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 32284795}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1515358420}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &32284797
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 32284795}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f69325f6ad18ed24484d2b91e10b5d21, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HoverIndicator
+  categories:
+  - id: filter_media
+    label: "M\xE9dia filtrant"
+    localizationKey: 
+    color: {r: 0.9, g: 0.75, b: 0.45, a: 1}
+    enabled: 1
+  - id: nbss_area
+    label: Noue
+    localizationKey: 
+    color: {r: 0.45, g: 0.8, b: 0.55, a: 1}
+    enabled: 1
+  - id: trash
+    label: "D\xE9chets"
+    localizationKey: 
+    color: {r: 0.95, g: 0.5, b: 0.4, a: 1}
+    enabled: 1
+  - id: weeds
+    label: Mauvaises herbes
+    localizationKey: 
+    color: {r: 0.65, g: 0.85, b: 0.3, a: 1}
+    enabled: 1
+  - id: sediments
+    label: "S\xE9diments"
+    localizationKey: 
+    color: {r: 0.75, g: 0.6, b: 0.45, a: 1}
+    enabled: 1
+  onlyDuringScenarios: 1
+  hideWhenRadialMenuOpen: 1
+  tooltipClearance: 0.4
+  showDelay: 0.5
+  hideGrace: 0.08
+  fadeDuration: 0.12
+  playerCamera: {fileID: 0}
+  angularOffset: {x: 0.5, y: 2}
+  pullTowardCamera: 0.12
+  minDistance: 0.35
+  followSmoothTime: 0.04
+  textAngularHeight: 1.3
+  textColor: {r: 1, g: 1, b: 1, a: 0.95}
+  backgroundColor: {r: 0.06, g: 0.08, b: 0.1, a: 0.7}
+  backgroundSprite: {fileID: 21300000, guid: 65d31ca9600c4654e886aa7bab36e94b, type: 3}
+  dotSprite: {fileID: 0}
+  font: {fileID: 11400000, guid: d32b28e255245c345856fe5f4a9352b7, type: 2}
+  showColorDot: 1
+  refreshInterval: 1
+  debug: 0
 --- !u!1001 &34219015
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -48999,8 +49089,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 3.8906994, y: 0.6630446, z: 3.768217}
-  m_Center: {x: -0.16917856, y: 0.15820599, z: -0.18932638}
+  m_Size: {x: 3.8906994, y: 1.2300441, z: 3.7682168}
+  m_Center: {x: -0.1691785, y: 0.44170597, z: -0.18932629}
 --- !u!114 &1353015818
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -55353,6 +55443,7 @@ Transform:
   - {fileID: 840783831}
   - {fileID: 929685365}
   - {fileID: 958241802}
+  - {fileID: 32284796}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!4 &1515458710 stripped
@@ -73012,6 +73103,22 @@ PrefabInstance:
       value: 84.429
       objectReference: {fileID: 0}
     - target: {fileID: 3790713367569300087, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Size.y
+      value: 0.440647
+      objectReference: {fileID: 0}
+    - target: {fileID: 3790713367569300087, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Size.z
+      value: 3.5786724
+      objectReference: {fileID: 0}
+    - target: {fileID: 3790713367569300087, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Center.y
+      value: -0.508558
+      objectReference: {fileID: 0}
+    - target: {fileID: 3790713367569300087, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Center.z
+      value: 0.07284927
+      objectReference: {fileID: 0}
+    - target: {fileID: 3790713367569300087, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
       propertyPath: m_IsTrigger
       value: 0
       objectReference: {fileID: 0}
@@ -74014,6 +74121,22 @@ PrefabInstance:
     - target: {fileID: 4679080467308478170, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: -2.34
+      objectReference: {fileID: 0}
+    - target: {fileID: 4687832387404516592, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Size.y
+      value: 0.4619389
+      objectReference: {fileID: 0}
+    - target: {fileID: 4687832387404516592, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Size.z
+      value: 3.4538474
+      objectReference: {fileID: 0}
+    - target: {fileID: 4687832387404516592, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Center.y
+      value: -0.49791193
+      objectReference: {fileID: 0}
+    - target: {fileID: 4687832387404516592, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
+      propertyPath: m_Center.z
+      value: 0.010436773
       objectReference: {fileID: 0}
     - target: {fileID: 4687832387404516592, guid: 8d157f34f185f15419535b48e935ab2d, type: 3}
       propertyPath: m_IsTrigger

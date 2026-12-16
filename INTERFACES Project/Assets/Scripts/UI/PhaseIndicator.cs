@@ -55,7 +55,7 @@ public class PhaseIndicator : MonoBehaviour
     public PhaseStyle styleBilan = new PhaseStyle
     {
         nom = "Bilan",
-        message = "Phase de bilan : découvrez les conséquences de vos choix.",
+        message = "Phase de bilan : découvrez les conséquences de vos choix. Retour au menu à la fin du compte à rebours, ou avec Skip.",
         couleur = new Color(0.8f, 0.6f, 1f)
     };
 
@@ -106,6 +106,12 @@ public class PhaseIndicator : MonoBehaviour
 
     public Phase PhaseCourante { get; private set; } = Phase.Aucune;
 
+    /// <summary>
+    /// Phase en cours, sans creer le composant s'il n'existe pas encore (Aucune dans ce cas).
+    /// A utiliser pour une simple lecture (messages de survol, indicateur...).
+    /// </summary>
+    public static Phase PhaseActuelle => instance != null ? instance.PhaseCourante : Phase.Aucune;
+
     private Phase dernierePhaseGama = Phase.Aucune;
     private float occupeJusqua;        // heure (Time.unscaledTime) jusqu'a laquelle un message de scenario est affiche
     private Coroutine messageRoutine;
@@ -139,6 +145,7 @@ public class PhaseIndicator : MonoBehaviour
     /// - scenario "menu" : texte masque
     /// - scenario "0" : Decouverte
     /// - phase "active" : Action
+    /// - phase "bilan" : Bilan (envoyee par GAMA a la fin d'un scenario)
     /// - phase "passive" : Observation au lancement d'un scenario ("1" ou "2"), Bilan si elle suit une phase Action
     /// </summary>
     public void Appliquer(string scenario, string phase)
@@ -161,6 +168,14 @@ public class PhaseIndicator : MonoBehaviour
         {
             dernierePhaseGama = Phase.Action;
             ChangerPhase(Phase.Action);
+            return;
+        }
+
+        // Phase de bilan envoyee explicitement par GAMA (etats de fin des scenarios 1 et 2)
+        if (phase == "bilan")
+        {
+            dernierePhaseGama = Phase.Bilan;
+            ChangerPhase(Phase.Bilan);
             return;
         }
 

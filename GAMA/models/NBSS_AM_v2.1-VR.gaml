@@ -243,12 +243,16 @@ species unity_linker parent: abstract_unity_linker {
 						health <- health + 45.0;
 					}
 					ask nbss_area where (each.my_name = "nbss_area2" or each.my_name = "nbss_area3") {
-						health <- health + 40.0;
+						// equilibrage_sc1_100 : 50 + 50 = 100. Sinon ancien equilibrage : 50 + 40 = 90
+						health <- health + (equilibrage_sc1_100 ? 50.0 : 40.0);
 					}
 					//score <- score + 30.0;
 					//weight_score <- 30;
 					//messages <- messages + ["init_":: "regular_state"];
-					messages <- messages + ["add_to_score":: "45.0"];
+					// Score max du scenario 1 : dechets (45, SwaleActionData cote Unity) + curage.
+					// equilibrage_sc1_100 = true : curage 55, max 100, le curage seul suffit pour la fin "succes" (>= 50).
+					// equilibrage_sc1_100 = false : ancien equilibrage, curage 45, max 90, dechets + curage necessaires.
+					messages <- messages + ["add_to_score":: (equilibrage_sc1_100 ? "55.0" : "45.0")];
 					messages <- messages + ["message_":: "Parfait ! On a enlevé l'accumulation de sédiments, l'eau peut de nouveau s'infilter dans les sols."];
 					send_message <- true;	
 				}
@@ -364,6 +368,9 @@ experiment vr_xp parent:"Interface (EN)" autorun: true type: unity {
 	string unity_linker_species <- string(unity_linker);
 	list<string> displays_to_hide <- ["Rain", "Inlet", "Ponding area", "Vegetation cover", "Filter media", "Performance", map];
 	float t_ref;
+
+	// Decocher pour revenir a l'ancien equilibrage du scenario 1 (score max 90)
+	parameter "Scénario 1 : score max 100 (décocher = ancien équilibrage, max 90)" var: equilibrage_sc1_100 category: "VR";
 
 	action create_player(string id) {
 		ask unity_linker {

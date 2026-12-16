@@ -11,7 +11,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 /// Role :
 /// - au survol du filtre (filter_media) de la noue, les sediments visibles sont surlignes (le filtre est cache dessous)
 ///   et le message indique la quantite de sediments et l'etat du filtre (colmate) ;
-/// - si les sediments ont un collider, il devient interactable : les viser revient a viser le filtre (survol, curage au clic) ;
+/// - si les sediments ont un collider, il devient interactable : les viser revient a viser le filtre (survol, menu de curage au clic) ;
 /// - alerte une seule fois par partie quand le joueur s'approche d'une noue colmatee (scenario 1).
 /// L'affichage (actif / inactif) reste pilote par SwaleController.MettreAJourSediments a partir de SedimentsFM envoye par GAMA.
 /// </summary>
@@ -25,10 +25,12 @@ public class SedimentPile : MonoBehaviour
     [TextArea(2, 4)] public string messageSurvol = "Sédiments accumulés : {cm} cm.\nLe filtre de la noue est colmaté, l'eau ne s'infiltre plus.";
     [Tooltip("Message au survol quand GAMA n'a pas encore envoye la quantite de sediments.")]
     [TextArea(2, 4)] public string messageSurvolSansValeur = "Des sédiments se sont accumulés au fond de la noue.\nLe filtre est colmaté, l'eau ne s'infiltre plus.";
-    [Tooltip("Ajoute au message quand le joueur peut agir.")]
-    [TextArea(1, 3)] public string messageAction = "Clique pour curer la noue.";
-    [Tooltip("Ajoute au message quand le joueur ne peut pas encore agir (phase d'observation, plus d'actions disponibles).")]
-    [TextArea(1, 3)] public string messageObservation = "Tu pourras curer la noue pendant la phase d'action.";
+    [Tooltip("Ajoute au message en phase d'action, quand il reste des actions.")]
+    [TextArea(1, 3)] public string messageAction = "Clique sur le filtre, puis sur « Effectuer curage » (1 action).";
+    [Tooltip("Ajoute au message en phase d'observation (avant la phase d'action) uniquement.")]
+    [TextArea(1, 3)] public string messageObservation = "Tu pourras curer le filtre pendant la phase d'action.";
+    [Tooltip("Ajoute au message en phase d'action quand toutes les actions ont ete utilisees.")]
+    [TextArea(1, 3)] public string messageQuotaAtteint = "Tu n'as plus d'action disponible.";
     [Tooltip("Nom (Reference) du booleen du Shader Graph des sediments, passe a 1 au survol et a 0 ensuite (ex: _Hover). Boolean, Exposed coche.")]
     public string hoverBoolProperty = "_Hover";
     [SerializeField] private AudioClip hoverSfx;
@@ -43,6 +45,44 @@ public class SedimentPile : MonoBehaviour
     public float dureeAlerte = 7f;
 
     private static readonly List<SedimentPile> tous = new List<SedimentPile>();
+
+    /// <summary>Ce que le joueur peut faire sur un filtre a curer, selon la phase en cours (scenario 1).</summary>
+    public enum EtatCurage
+    {
+        Aucun,          // hors scenario 1, ou phase de bilan : rien a indiquer
+        Observation,    // phase d'observation : le curage viendra en phase d'action
+        Possible,       // phase d'action, il reste des actions : un clic cure le filtre
+        QuotaAtteint    // phase d'action, plus aucune action disponible
+    }
+
+    /// <summary>
+    /// Etat du curage, lu au moment de l'appel (pas de valeur gardee en memoire).
+    /// La phase vient de PhaseIndicator (meme source que le texte "Phase : ..." du HUD).
+    /// Avant, seul interactionsAutorisees etait lu : le message d'observation s'affichait aussi
+    /// en phase d'action quand le quota d'actions etait atteint.
+    /// </summary>
+    public static EtatCurage EtatActuel()
+    {
+        if (SimulationManagerInteraction.scenario != 1 || !SimulationManagerInteraction.scenarioEnCours) return EtatCurage.Aucun;
+
+        bool resteActions = SimulationManagerInteraction.actionCount < SimulationManagerInteraction.actionLimit;
+
+        switch (PhaseIndicator.PhaseActuelle)
+        {
+            case PhaseIndicator.Phase.Action:
+                return resteActions ? EtatCurage.Possible : EtatCurage.QuotaAtteint;
+            case PhaseIndicator.Phase.Bilan:
+                return EtatCurage.Aucun;
+            case PhaseIndicator.Phase.Observation:
+            case PhaseIndicator.Phase.Decouverte:
+                return EtatCurage.Observation;
+            default:
+                // PhaseIndicator absent : on se fie aux interactions autorisees
+                if (!SimulationManagerInteraction.interactionsAutorisees)
+                    return SimulationManagerInteraction.actionLimit > 0 ? EtatCurage.QuotaAtteint : EtatCurage.Observation;
+                return resteActions ? EtatCurage.Possible : EtatCurage.QuotaAtteint;
+        }
+    }
 
     /// <summary>Quantite de sediments (cm) recue de GAMA. Negative tant qu'aucune valeur n'est arrivee.</summary>
     public double SedimentsCm { get; set; } = -1.0;
@@ -149,9 +189,14 @@ public class SedimentPile : MonoBehaviour
             ? messageSurvol.Replace("{cm}", SedimentsCm.ToString("0.#"))
             : messageSurvolSansValeur;
 
-        bool peutAgir = SimulationManagerInteraction.interactionsAutorisees
-                        && SimulationManagerInteraction.actionCount < SimulationManagerInteraction.actionLimit;
-        string suite = peutAgir ? messageAction : messageObservation;
+        string suite;
+        switch (EtatActuel())
+        {
+            case EtatCurage.Possible: suite = messageAction; break;
+            case EtatCurage.Observation: suite = messageObservation; break;
+            case EtatCurage.QuotaAtteint: suite = messageQuotaAtteint; break;
+            default: suite = null; break;
+        }
 
         return string.IsNullOrEmpty(suite) ? msg : msg + "\n" + suite;
     }

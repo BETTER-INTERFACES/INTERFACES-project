@@ -39,6 +39,9 @@ global control: fsm {
 	bool send_message <- false;
 	map messages <- [];
 	bool do_skip <- false;
+	// Equilibrage du score du scenario 1. true : curage +55 et noues 2/3 +50 (score max 100).
+	// false : ancien equilibrage, curage +45 et noues 2/3 +40 (score max 90). Reglable dans l'onglet Parametres de vr_xp.
+	bool equilibrage_sc1_100 <- true;
 	bool launch_sc0 <- false;
 	bool launch_sc1 <- false;
 	bool launch_sc2 <- false;
@@ -437,6 +440,7 @@ global control: fsm {
     	enter {
 	    	write "entering situation1";
 	    	scenario <- "1_0";
+	    	init_wait <- 0; // remis a zero a chaque lancement : sinon les messages d'intro ne s'affichent qu'a la 1re partie
 	    	active_start_time <- gama.machine_time;
 	    	messages <- messages + ["scenario":: "1"];
 	    	messages <- messages + ["init_":: "pipe2_3"];
@@ -520,9 +524,10 @@ global control: fsm {
     	enter {
     		write "fail ending for scenario 1";
     		scenario <- "1_2a";
-    		messages <- messages + ["phase":: "passive"];
+    		messages <- messages + ["phase":: "bilan"]; // phase de bilan explicite : Unity n'a plus a la deviner
     		active_start_time <- gama.machine_time;
-    		messages <- messages + ["message_":: "Temps écoulé !"];
+    		messages <- messages + ["timer_start":: "60"]; // compte a rebours visible avant le retour au menu
+    		// "messages" est une map : un seul message_ par envoi ("Temps écoulé !" etait ecrase, et faux apres un skip)
     		messages <- messages + ["message_":: "Bien essayé, mais les noues ne s'écoulent toujours pas correctement... Recommencez en agissant mieux !"];
     		send_message <- true;
     		ask ponding_area where (each.my_name = "ponding_area2" or each.my_name = "ponding_area3") {
@@ -531,6 +536,7 @@ global control: fsm {
     	}
     	transition to: menu when: ((gama.machine_time - active_start_time) >= 60000) or (do_skip and scenario = "1_2a");
     	exit {
+    		messages <- messages + ["timer_start":: "0"];
     		messages <- messages + ["scenario":: "menu"];
     		send_message <- true;
     		do_skip <- false;
@@ -543,14 +549,16 @@ global control: fsm {
     	enter {
     		write "success ending for scenario 1";
     		scenario <- "1_2b";
-    		messages <- messages + ["phase":: "passive"];
+    		messages <- messages + ["phase":: "bilan"]; // phase de bilan explicite : Unity n'a plus a la deviner
     		active_start_time <- gama.machine_time;
-    		messages <- messages + ["message_":: "Temps écoulé !"];
+    		messages <- messages + ["timer_start":: "60"]; // compte a rebours visible avant le retour au menu
+    		// "messages" est une map : un seul message_ par envoi ("Temps écoulé !" etait ecrase, et faux apres un skip)
     		messages <- messages + ["message_":: "Bien joué, l'écoulement est rétabli ! Comment éviter cette situation à l'avenir ?"];
     		send_message <- true;
     	}
     	transition to: menu when: ((gama.machine_time - active_start_time) >= 60000) or (do_skip and scenario = "1_2b");
     	exit {
+    		messages <- messages + ["timer_start":: "0"];
     		messages <- messages + ["scenario":: "menu"];
     		send_message <- true;
     		do_skip <- false;
@@ -631,10 +639,11 @@ global control: fsm {
     	enter {
     		write "failure ending for scenario 2";
     		scenario <- "2_2a";
-    		messages <- messages + ["phase":: "passive"];
+    		messages <- messages + ["phase":: "bilan"]; // phase de bilan explicite : Unity n'a plus a la deviner
     		messages <- messages + ["scenario"::"2a"];
     		active_start_time <- gama.machine_time;
-    		messages <- messages + ["message_":: "Temps écoulé !"];
+    		messages <- messages + ["timer_start":: "60"]; // compte a rebours visible avant le retour au menu
+    		// "messages" est une map : un seul message_ par envoi ("Temps écoulé !" etait ecrase, et faux apres un skip)
     		messages <- messages + ["message_":: "Trop tard… La noue est devenue un désert urbain. Recommencez en agissant plus vite et mieux !"];
     		send_message <- true;
     		ask nbss_area { // flood the nbss as well ?
@@ -643,6 +652,7 @@ global control: fsm {
     	}
     	transition to: menu when: ((gama.machine_time - active_start_time) >= 60000) or (do_skip and scenario = "2_2a");
     	exit {
+    		messages <- messages + ["timer_start":: "0"];
     		messages <- messages + ["scenario":: "menu"];
     		send_message <- true;
     		do_skip <- false;
@@ -655,15 +665,17 @@ global control: fsm {
     	enter {
     		write "partial success ending for scenario 2";
     		scenario <- "2_2b";
-    		messages <- messages + ["phase":: "passive"];
+    		messages <- messages + ["phase":: "bilan"]; // phase de bilan explicite : Unity n'a plus a la deviner
     		messages <- messages + ["scenario"::"2b"];
     		active_start_time <- gama.machine_time;
-    		messages <- messages + ["message_":: "Temps écoulé !"];
+    		messages <- messages + ["timer_start":: "60"]; // compte a rebours visible avant le retour au menu
+    		// "messages" est une map : un seul message_ par envoi ("Temps écoulé !" etait ecrase, et faux apres un skip)
     		messages <- messages + ["message_":: "Bravo ! La noue est sauvée… pour l’instant. Mais sans pluie, elle reste fragile. Continuez à la protéger !"];
     		send_message <- true;
     	}
     	transition to: menu when: ((gama.machine_time - active_start_time) >= 60000) or (do_skip and scenario = "2_2b");
     	exit {
+    		messages <- messages + ["timer_start":: "0"];
     		messages <- messages + ["scenario":: "menu"];
     		send_message <- true;
     		do_skip <- false;
@@ -676,15 +688,17 @@ global control: fsm {
     	enter {
     		write "success ending for scenario 2";
     		scenario <- "2_2c";
-    		messages <- messages + ["phase":: "passive"];
+    		messages <- messages + ["phase":: "bilan"]; // phase de bilan explicite : Unity n'a plus a la deviner
     		messages <- messages + ["scenario"::"2c"];
     		active_start_time <- gama.machine_time;
-    		messages <- messages + ["message_":: "Temps écoulé !"];
+    		messages <- messages + ["timer_start":: "60"]; // compte a rebours visible avant le retour au menu
+    		// "messages" est une map : un seul message_ par envoi ("Temps écoulé !" etait ecrase, et faux apres un skip)
     		messages <- messages + ["message_":: "Incroyable ! Grâce à vous, ce réseau de noues est paré contre la chaleur. Partagez ces gestes avec votre entourage !"];
     		send_message <- true;
     	}
     	transition to: menu when: ((gama.machine_time - active_start_time) >= 60000) or (do_skip and scenario = "2_2c");
     	exit {
+    		messages <- messages + ["timer_start":: "0"];
     		messages <- messages + ["scenario":: "menu"];
     		send_message <- true;
     		do_skip <- false;

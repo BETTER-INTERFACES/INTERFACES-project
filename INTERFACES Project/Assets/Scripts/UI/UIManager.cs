@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
 
@@ -85,7 +86,8 @@ public class UIManager : MonoBehaviour
     public void UpdateActionCount(int count, int limit)
     {
         if (actionCountText == null) return;
-        actionCountText.text = $"Actions restantes : {count} / {limit}";
+        // Nombre d'actions UTILISEES sur le total (l'ancien libelle "restantes" affichait en fait les actions utilisees)
+        actionCountText.text = $"Actions utilisées : {count} / {limit}";
     }
 
     public void AddScore(float value)
@@ -95,7 +97,22 @@ public class UIManager : MonoBehaviour
         if (value != 0f)
         {
             OnScoreChanged?.Invoke(value);
+            EnvoyerScoreAGama();
         }
+    }
+
+    /// <summary>
+    /// Envoie la valeur de la barre a GAMA (receive_message : un nombre seul = score).
+    /// Avant, le score n'etait envoye qu'au Skip : si le temps s'ecoulait, GAMA choisissait la fin avec un score perime.
+    /// </summary>
+    public void EnvoyerScoreAGama()
+    {
+        if (progressBar == null || ConnectionManager.Instance == null) return;
+
+        Dictionary<string, string> args = new Dictionary<string, string> {
+            { "id", ConnectionManager.Instance.GetConnectionId() },
+            { "mes", progressBar.BarValue.ToString(System.Globalization.CultureInfo.InvariantCulture) } };
+        ConnectionManager.Instance.SendExecutableAsk("receive_message", args);
     }
 
     public void ShowMessage(string text, float duration, Color color, int priority = 0)
@@ -134,6 +151,9 @@ public class UIManager : MonoBehaviour
         {
             Debug.Log($"UIManager : aucun menu pour l'objet '{typeObjet}' dans le scenario {scenario}.");
         }
+
+        // Grise les actions deja realisees sur cette noue
+        if (MenuRadialManager.Instance != null) MenuRadialManager.Instance.ActualiserBoutons();
     }
 
     // Placement du menu radial selon le type de Canvas
@@ -204,9 +224,18 @@ public class UIManager : MonoBehaviour
 
     public void OuvrirSousMenuArrosage()
     {
+        // On n'arrose qu'une fois par noue
+        if (MenuRadialManager.Instance != null && MenuRadialManager.Instance.ActionDejaRealisee("arrosage"))
+        {
+            SendingMessages.Show("Cette action a déjà été réalisée sur cette noue.", 4f, Color.yellow);
+            FermerMenuRadial();
+            return;
+        }
+
         if (conteneurArrosage != null) conteneurArrosage.SetActive(true);
         if (SC1_Buttons != null) SC1_Buttons.SetActive(false);
         if (SC2_Buttons != null) SC2_Buttons.SetActive(false);
+        if (MenuRadialManager.Instance != null) MenuRadialManager.Instance.ActualiserBoutons();
     }
 
     public void FermerMenuRadial()
@@ -254,8 +283,18 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        if (progressBar != null) progressBar.BarValue = 0f;
+        // Le score n'est plus remis a 0 ici : un minuteur demarre aussi pendant le bilan,
+        // qui doit garder le score final affiche. La remise a 0 se fait au lancement du scenario (ReinitialiserScore).
         timerCoroutine = StartCoroutine(CountDownRoutine(duration));
+    }
+
+    /// <summary>Remet la barre "potentiel de biodiversite" a 0 (lancement d'un scenario).</summary>
+    public void ReinitialiserScore()
+    {
+        if (progressBar != null) progressBar.BarValue = 0f;
+
+        // Nouveau scenario : toutes les actions redeviennent disponibles sur toutes les noues
+        MenuRadialManager.ReinitialiserActions();
     }
 
     private IEnumerator CountDownRoutine(int duration)

@@ -16,6 +16,13 @@ public class SendingMessages : MonoBehaviour
 
     private int prioriteActuelle = -1;
 
+    // Vrai tant qu'un message est affiche (fondu d'entree, attente ou fondu de sortie en cours)
+    private bool messageAffiche;
+
+    /// <summary>Priorite du message affiche, ou null si aucun message n'est affiche.</summary>
+    public static int? PrioriteAffichee =>
+        Instance != null && Instance.messageAffiche ? Instance.prioriteActuelle : (int?)null;
+
     private void Awake()
     {
         if (Instance == null)
@@ -51,6 +58,13 @@ public class SendingMessages : MonoBehaviour
             messageCanvasGroup.interactable = false;
             messageCanvasGroup.blocksRaycasts = false;
         }
+
+        if (text != null) text.text = "";
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
     }
 
     public static void Show(
@@ -62,15 +76,22 @@ public class SendingMessages : MonoBehaviour
         if (Instance == null || Instance.text == null)
             return;
 
+        // Message vide : on ne montre jamais le canvas sans texte.
+        // (Avant, la fin d'un survol appelait Show("") : le fond du canvas restait affiche 7 s sans message.)
+        if (string.IsNullOrWhiteSpace(msg))
+        {
+            Masquer(priorite);
+            return;
+        }
+
         // Ignore messages with lower priority
-        if (Instance.messageCanvasGroup != null &&
-            Instance.messageCanvasGroup.alpha > 0f &&
-            priorite < Instance.prioriteActuelle)
+        if (Instance.messageAffiche && priorite < Instance.prioriteActuelle)
         {
             return;
         }
 
         Instance.prioriteActuelle = priorite;
+        Instance.messageAffiche = true;
 
         // Stop previous message and fade routines
         Instance.StopAllCoroutines();
@@ -82,6 +103,21 @@ public class SendingMessages : MonoBehaviour
                 couleur ?? Color.white // Couleur par défaut : blanc
             )
         );
+    }
+
+    /// <summary>
+    /// Fait disparaitre le message affiche (fondu de sortie), seulement si sa priorite est
+    /// inferieure ou egale a prioriteMax. Ex : Masquer(-1) retire un message de survol
+    /// sans jamais couper un message de scenario (priorite 0 ou plus).
+    /// </summary>
+    public static void Masquer(int prioriteMax = int.MaxValue)
+    {
+        if (Instance == null || !Instance.messageAffiche) return;
+        if (Instance.prioriteActuelle > prioriteMax) return;
+        if (!Instance.isActiveAndEnabled) return;
+
+        Instance.StopAllCoroutines();
+        Instance.StartCoroutine(Instance.HideRoutine());
     }
 
     // Handles message display, duration and disappearance
@@ -105,7 +141,12 @@ public class SendingMessages : MonoBehaviour
         // Wait for display duration
         yield return new WaitForSeconds(duree);
 
-        // Fade out
+        yield return HideRoutine();
+    }
+
+    // Fondu de sortie, puis remise a zero (texte vide, priorite)
+    private IEnumerator HideRoutine()
+    {
         if (messageCanvasGroup != null)
         {
             yield return StartCoroutine(
@@ -113,8 +154,11 @@ public class SendingMessages : MonoBehaviour
             );
         }
 
+        if (text != null) text.text = "";
+
         // Reset message priority
         prioriteActuelle = -1;
+        messageAffiche = false;
     }
 
     // Smoothly changes the canvas alpha

@@ -145,7 +145,8 @@ public class GameplayManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Scenario 1 : curage du filtre filterId (ex: "filter_media0"). Appelee au clic sur un filtre ou sur ses sediments.
+    /// Scenario 1 : curage du filtre filterId (ex: "filter_media0"). Appelee par le bouton « Effectuer curage » du menu radial
+    /// (MenuRadialManager.BoutonActionCurage), ou directement si les sediments n'ont pas de filtre associe.
     /// GAMA (action curage) remet les sediments a 0 si ce filtre etait colmate : le visuel disparait a la mise a jour suivante.
     /// </summary>
     public void CurerFiltre(string filterId)
@@ -167,7 +168,10 @@ public class GameplayManager : MonoBehaviour
         ConnectionManager.Instance.SendExecutableAsk("curage", args);
         SimulationManagerInteraction.actionCount++;
         if (UIManager.Instance != null)
+        {
             UIManager.Instance.UpdateActionCount(SimulationManagerInteraction.actionCount, SimulationManagerInteraction.actionLimit);
+            UIManager.Instance.FermerMenuRadial();
+        }
     }
 
     public void SelectionnerNoue(SwaleController swale, string tagObjet, Transform positionObjet)
@@ -175,24 +179,35 @@ public class GameplayManager : MonoBehaviour
         activeSwale = swale;
         Debug.Log($"[Gameplay] SelectionnerNoue : tag='{tagObjet}', scenario={SimulationManagerInteraction.scenario}, swale={(swale != null ? swale.swaleId : "NULL")}");
 
-        if (SimulationManagerInteraction.scenario == 1)
+        int scenario = SimulationManagerInteraction.scenario;
+
+        if (scenario == 1)
         {
-            // Scénario 1 : action de curage directe sans menu radial
-            CurerFiltre(swale != null ? swale.swaleId : null);
+            // Scénario 1 : même principe que le scénario 2, le clic ouvre le menu radial (bouton « Effectuer curage »,
+            // MenuRadialManager.BoutonActionCurage -> CurerFiltre). Uniquement sur un média filtrant :
+            // avant, un clic sur la zone (nbss_area) envoyait "curage" avec l'id de la zone,
+            // GAMA ne trouvait aucun filtre et une action etait quand meme decomptee.
+            string id = swale != null && swale.swaleId != null ? swale.swaleId.Trim() : null;
+            if (tagObjet != "filter_media" || string.IsNullOrEmpty(id) || !id.ToLowerInvariant().StartsWith("filter_media"))
+            {
+                Debug.Log($"[Gameplay] Scenario 1 : '{tagObjet}' ({id ?? "sans id"}) n'est pas un média filtrant, pas de menu de curage.");
+                return;
+            }
         }
-        else if (SimulationManagerInteraction.scenario == 2)
+
+        if (scenario == 1 || scenario == 2)
         {
-            // Scénario 2 : ouverture du menu radial
+            // Ouverture du menu radial (scénario 1 : boutons SC1, scénario 2 : boutons SC2)
             if (UIManager.Instance == null)
             {
                 Debug.LogError("[Gameplay] UIManager.Instance est null : impossible d'ouvrir le menu radial.");
                 return;
             }
-            UIManager.Instance.OuvrirMenuRadial(positionObjet, tagObjet, SimulationManagerInteraction.scenario);
+            UIManager.Instance.OuvrirMenuRadial(positionObjet, tagObjet, scenario);
         }
         else
         {
-            Debug.Log("[Gameplay] Aucun menu prevu pour le scenario " + SimulationManagerInteraction.scenario);
+            Debug.Log("[Gameplay] Aucun menu prevu pour le scenario " + scenario);
         }
     }
 

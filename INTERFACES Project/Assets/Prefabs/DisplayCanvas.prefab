@@ -65,7 +65,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Actions restantes 0/5
+  m_text: 'Actions restantes : 0/5'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8a3a395b91e19c6458c74cbe359bf6f4, type: 2}
   m_sharedMaterial: {fileID: -2185771406600416577, guid: 8a3a395b91e19c6458c74cbe359bf6f4, type: 2}
@@ -92,12 +92,12 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 20
+  m_fontSize: 17.4
   m_fontSizeBase: 20
   m_fontWeight: 400
-  m_enableAutoSizing: 0
-  m_fontSizeMin: 18
-  m_fontSizeMax: 72
+  m_enableAutoSizing: 1
+  m_fontSizeMin: 10
+  m_fontSizeMax: 18
   m_fontStyle: 0
   m_HorizontalAlignment: 2
   m_VerticalAlignment: 512
@@ -414,7 +414,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 60
+  m_text: 1:60
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8a3a395b91e19c6458c74cbe359bf6f4, type: 2}
   m_sharedMaterial: {fileID: -2185771406600416577, guid: 8a3a395b91e19c6458c74cbe359bf6f4, type: 2}
@@ -441,15 +441,15 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 40
+  m_fontSize: 25
   m_fontSizeBase: 40
   m_fontWeight: 400
-  m_enableAutoSizing: 0
-  m_fontSizeMin: 18
-  m_fontSizeMax: 72
+  m_enableAutoSizing: 1
+  m_fontSizeMin: 14
+  m_fontSizeMax: 25
   m_fontStyle: 0
   m_HorizontalAlignment: 2
-  m_VerticalAlignment: 256
+  m_VerticalAlignment: 512
   m_textAlignment: 65535
   m_characterSpacing: 0
   m_characterHorizontalScale: 1
@@ -1188,7 +1188,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Phase en cours
+  m_text: 'Phase en cours : observation et autre'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8a3a395b91e19c6458c74cbe359bf6f4, type: 2}
   m_sharedMaterial: {fileID: -2185771406600416577, guid: 8a3a395b91e19c6458c74cbe359bf6f4, type: 2}
@@ -1215,12 +1215,12 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 21.85
+  m_fontSize: 16.05
   m_fontSizeBase: 40
   m_fontWeight: 400
   m_enableAutoSizing: 1
-  m_fontSizeMin: 20
-  m_fontSizeMax: 72
+  m_fontSizeMin: 14
+  m_fontSizeMax: 20
   m_fontStyle: 0
   m_HorizontalAlignment: 2
   m_VerticalAlignment: 512

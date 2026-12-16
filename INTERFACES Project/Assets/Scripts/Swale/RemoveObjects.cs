@@ -151,6 +151,9 @@ public class RemoveObjects : MonoBehaviour
             {
                 SimulationManager.Instance.SendMessageToGama("nbss_area0" + ":" + "20");
             }
+
+            // Tutoriel termine : passage automatique a la suite apres quelques secondes
+            TutorialAutoSkip.Planifier();
         }
         if (SimulationManagerInteraction.scenario == 2 && progressBarObj != null && count > 0)
         {
@@ -166,10 +169,12 @@ public class RemoveObjects : MonoBehaviour
         }
 
         SimulationManagerInteraction.actionCount += 1;
-        if (actionCountText != null)
-        {
-            actionCountText.text = "Actions restantes : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
-        }
+        // Compteur du HUD mis a jour via UIManager : avant, seul le champ actionCountText de ce script l'etait
+        // (souvent vide), d'ou un compteur en retard d'une action (9 / 10 une fois les 10 actions utilisees)
+        if (UIManager.Instance != null)
+            UIManager.Instance.UpdateActionCount(SimulationManagerInteraction.actionCount, SimulationManagerInteraction.actionLimit);
+        else if (actionCountText != null)
+            actionCountText.text = "Actions utilisées : " + SimulationManagerInteraction.actionCount + " / " + SimulationManagerInteraction.actionLimit;
 
         yield return null;
 

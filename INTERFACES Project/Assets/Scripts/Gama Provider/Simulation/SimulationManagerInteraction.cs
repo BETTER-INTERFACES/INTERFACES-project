@@ -10,12 +10,20 @@ public class SimulationManagerInteraction : SimulationManager
 {
     public static bool interactionsAutorisees = true;
     public static int scenario;
+    // Vrai entre le lancement d'un scenario (0, 1 ou 2) et le retour au menu. Faux au demarrage (scenario vaut 0 par defaut).
+    public static bool scenarioEnCours = false;
+
+    /// <summary>Feedback de survol (materiau, messages, indicateur) actif : pendant les scenarios 0 (tutoriel), 1 et 2.</summary>
+    public static bool SurvolActif => scenarioEnCours && scenario >= 0 && scenario <= 2;
     public static int actionCount = 0;
     public static int actionLimit;
 
     [Header("Références Scène")]
     public XROrigin xrOrigin;
+    [Tooltip("Point de respawn au retour au menu. Par defaut : position des pieds (XR Origin), comme le spawn GAMA.")]
     public Vector3 initPosition = new Vector3(100f, 1.8f, 0f);
+    [Tooltip("Coche : initPosition.y est la hauteur des pieds (sol). Decoche : initPosition est la position de la tete (ancien comportement).")]
+    public bool initPositionEstLesPieds = true;
     public GameObject Scenario0;
     public GameObject Scenario1;
     public GameObject Scenario2;
@@ -56,8 +64,8 @@ public class SimulationManagerInteraction : SimulationManager
 
     protected override void HoverEnterInteraction(HoverEnterEventArgs ev)
     {
-        Debug.Log($"[XR] Hover sur '{ev.interactableObject.transform.name}' (tag '{ev.interactableObject.transform.tag}'), scenario={scenario}");
-        if (scenario != 1 && scenario != 2) return;
+        Debug.Log($"[XR] Hover sur '{ev.interactableObject.transform.name}' (tag '{ev.interactableObject.transform.tag}'), scenario={scenario}, survolActif={SurvolActif}");
+        if (!SurvolActif) return;
 
         GameObject obj = ev.interactableObject.transform.gameObject;
         SetHoverFeedback(obj, true);
@@ -69,7 +77,7 @@ public class SimulationManagerInteraction : SimulationManager
         GameObject obj = ev.interactableObject.transform.gameObject;
         SetHoverFeedback(obj, false); // toujours retire, meme si le scenario a change entre temps
 
-        if (scenario != 1 && scenario != 2) return;
+        if (!SurvolActif) return;
         ClearHoverMessage(obj);
     }
 
@@ -79,9 +87,11 @@ public class SimulationManagerInteraction : SimulationManager
 
     private void ClearHoverMessage(GameObject obj)
     {
-        if (hoverMessageOwner != null && hoverMessageOwner != obj) return;
+        // Cet objet n'affiche pas le message de survol : rien a effacer.
+        // (Avant, toute fin de survol appelait SendingMessages.Show("") : le canvas s'affichait vide pendant 7 s.)
+        if (hoverMessageOwner == null || hoverMessageOwner != obj) return;
         hoverMessageOwner = null;
-        SendingMessages.Show("", priorite: -1);
+        SendingMessages.Masquer(-1); // retire seulement un message de survol, jamais un message de scenario
     }
 
     // Noues (filter_media / nbss_area) : booleen du materiau. Autres objets (dechets...) : ancienne coloration.
@@ -144,7 +154,8 @@ public class SimulationManagerInteraction : SimulationManager
 
         if (obj.TryGetComponent<HoverFeedback>(out var feedback))
         {
-            string msg = scenario == 1 ? feedback.messageScenario1 : feedback.messageScenario2;
+            // Pas de message de survol dedie au tutoriel (scenario 0) : seuls les scenarios 1 et 2 en ont
+            string msg = scenario == 1 ? feedback.messageScenario1 : scenario == 2 ? feedback.messageScenario2 : null;
             if (!string.IsNullOrEmpty(msg))
             {
                 hoverMessageOwner = obj;
@@ -169,11 +180,63 @@ public class SimulationManagerInteraction : SimulationManager
         return SedimentPile.Preparer(sed, sc.Index);
     }
 
-    // Renderers a faire reagir au survol, par ordre de priorite :
+    // Renderers du survol deja calcules, par objet survole
+    private static readonly Dictionary<GameObject, Renderer[]> hoverRenderersCache = new Dictionary<GameObject, Renderer[]>();
+
+    // Renderers a faire reagir au survol.
+    // Filtre (filter_media) : on retire le mesh de la zone (TargetRenderer de la PassThroughHoverZone de la meme noue).
+    // Sinon, survoler le filtre allumait le mesh de la zone, puis la zone (qui s'efface quand le filtre est survole)
+    // l'eteignait aussitot : aucune surbrillance. C'etait le cas de la NBSS1 (et NBSS3), dont le filtre a encore
+    // swaleRenderers = NBSS_0x (valeur du prefab) au lieu de Filter_Media_0x.
+    private static Renderer[] ResolveHoverRenderers(GameObject obj)
+    {
+        if (obj == null) return new Renderer[0];
+        if (hoverRenderersCache.TryGetValue(obj, out Renderer[] cached) && cached != null) return cached;
+
+        Renderer[] renderers = ResolveHoverRenderersBruts(obj);
+        if (GetTypeObjet(obj) == "filter_media")
+            renderers = RenderersDuFiltre(obj, renderers);
+
+        hoverRenderersCache[obj] = renderers;
+        return renderers;
+    }
+
+    // Filtre : renderers sans le mesh de la zone. S'il ne reste rien, mesh du filtre trouve par son nom ("Filter_Media_01").
+    private static Renderer[] RenderersDuFiltre(GameObject filtre, Renderer[] renderers)
+    {
+        Transform racine = filtre.transform.parent != null ? filtre.transform.parent : filtre.transform;
+
+        var meshesZone = new HashSet<Renderer>();
+        foreach (PassThroughHoverZone zone in racine.GetComponentsInChildren<PassThroughHoverZone>(true))
+            if (zone.TargetRenderer != null) meshesZone.Add(zone.TargetRenderer);
+        if (meshesZone.Count == 0) return renderers;
+
+        var garde = new List<Renderer>();
+        foreach (Renderer r in renderers)
+            if (r != null && !meshesZone.Contains(r)) garde.Add(r);
+        if (garde.Count == renderers.Length) return renderers;
+
+        if (garde.Count == 0)
+        {
+            foreach (Renderer r in racine.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || meshesZone.Contains(r)) continue;
+                if (r.GetComponentInParent<SedimentPile>(true) != null) continue;
+                if (r.name.ToLowerInvariant().Contains("filter")) garde.Add(r);
+            }
+        }
+
+        Debug.LogWarning($"[Hover] '{filtre.name}' : ses swaleRenderers contiennent le mesh de la zone ({string.Join(", ", meshesZone.Select(m => m.name))}). " +
+                         $"Surbrillance du filtre appliquee a : {(garde.Count > 0 ? string.Join(", ", garde.Select(g => g.name)) : "AUCUN")}. " +
+                         "Correction conseillee dans l'inspector : SwaleController du filtre > Swale Renderers = mesh Filter_Media_0x.", filtre);
+        return garde.ToArray();
+    }
+
+    // Ordre de priorite :
     // 1. swaleRenderers du SwaleController place sur l'objet lui-meme
     // 2. Renderers de l'objet et de ses enfants
     // 3. swaleRenderers du premier SwaleController parent qui en renseigne
-    private static Renderer[] ResolveHoverRenderers(GameObject obj)
+    private static Renderer[] ResolveHoverRenderersBruts(GameObject obj)
     {
         SwaleController own = obj.GetComponent<SwaleController>();
         if (own != null && own.swaleRenderers != null && own.swaleRenderers.Length > 0)
@@ -192,15 +255,61 @@ public class SimulationManagerInteraction : SimulationManager
         return children;
     }
 
-    // Zone nbss_area (PassThroughHoverZone) : le rayon la traverse, ses evenements ne viennent pas du XR Toolkit
+    // Zones nbss_area (PassThroughHoverZone) branchees, et celles dont la surbrillance est allumee
+    private readonly List<PassThroughHoverZone> zonesBranchees = new List<PassThroughHoverZone>();
+    private readonly HashSet<PassThroughHoverZone> zonesSurlignees = new HashSet<PassThroughHoverZone>();
+    // Interactables XR branches (noues, sediments, dechets), pour reappliquer le survol au lancement d'un scenario
+    private readonly List<UnityEngine.XR.Interaction.Toolkit.Interactables.XRBaseInteractable> interactablesBranches = new List<UnityEngine.XR.Interaction.Toolkit.Interactables.XRBaseInteractable>();
+    private bool survolActifPrecedent;
+
+    // Zone nbss_area (PassThroughHoverZone) : le rayon la traverse, ses evenements ne viennent pas du XR Toolkit.
+    // L'etat est recalcule a chaque frame (SynchroniserSurvol) : avant, une zone deja traversee par le rayon
+    // au lancement du scenario (evenement ignore car le survol etait inactif) ne s'allumait plus.
     private void OnZoneHover(PassThroughHoverZone zone, bool on)
     {
-        if (on && scenario != 1 && scenario != 2) return;
+        SynchroniserZone(zone);
+    }
 
-        HoverMaterialFeedback.Set(zone.TargetRenderer, zone.hoverBoolProperty, on);
+    private void SynchroniserZone(PassThroughHoverZone zone)
+    {
+        if (zone == null) return;
 
-        if (on) ShowHoverMessage(zone.gameObject);
-        else if (scenario == 1 || scenario == 2) ClearHoverMessage(zone.gameObject);
+        bool voulu = SurvolActif && zone.isActiveAndEnabled && zone.IsHovered;
+        bool actuel = zonesSurlignees.Contains(zone);
+        if (voulu == actuel) return;
+
+        if (voulu) zonesSurlignees.Add(zone);
+        else zonesSurlignees.Remove(zone);
+
+        HoverMaterialFeedback.Set(zone.TargetRenderer, zone.hoverBoolProperty, voulu);
+
+        if (voulu) ShowHoverMessage(zone.gameObject);
+        else ClearHoverMessage(zone.gameObject);
+    }
+
+    // Appelee a chaque frame : zones, et objets XR deja survoles quand le survol devient actif (lancement d'un scenario)
+    private void SynchroniserSurvol()
+    {
+        bool actif = SurvolActif;
+
+        if (actif && !survolActifPrecedent)
+        {
+            foreach (var interactable in interactablesBranches)
+            {
+                if (interactable == null || !interactable.isActiveAndEnabled || !interactable.isHovered) continue;
+                SetHoverFeedback(interactable.gameObject, true);
+                ShowHoverMessage(interactable.gameObject);
+            }
+        }
+        else if (!actif && survolActifPrecedent && hoverMessageOwner != null)
+        {
+            // Retour au menu : le message de survol en cours disparait
+            ClearHoverMessage(hoverMessageOwner);
+        }
+        survolActifPrecedent = actif;
+
+        for (int i = 0; i < zonesBranchees.Count; i++)
+            SynchroniserZone(zonesBranchees[i]);
     }
 
     // Le menu de la zone n'existe qu'en scenario 2 (en scenario 1, seul le curage direct est prevu)
@@ -317,6 +426,7 @@ public class SimulationManagerInteraction : SimulationManager
         {
             var interactable = pile.Interactable;
             if (interactable == null || !wired.Add(interactable)) continue;
+            interactablesBranches.Add(interactable);
             interactable.selectEntered.AddListener(SelectInteraction);
             interactable.firstHoverEntered.AddListener(HoverEnterInteraction);
             interactable.lastHoverExited.AddListener(HoverExitInteraction);
@@ -334,6 +444,7 @@ public class SimulationManagerInteraction : SimulationManager
             foreach (var interactable in interactables)
             {
                 if (!wired.Add(interactable)) continue;
+                interactablesBranches.Add(interactable);
                 LogInteractable(interactable);
                 interactable.selectEntered.AddListener(SelectInteraction);
                 interactable.firstHoverEntered.AddListener(HoverEnterInteraction);
@@ -348,6 +459,7 @@ public class SimulationManagerInteraction : SimulationManager
             foreach (var interactable in pile.Interactables)
             {
                 if (interactable == null || !wired.Add(interactable)) continue;
+                interactablesBranches.Add(interactable);
                 interactable.selectEntered.AddListener(SelectInteraction);
                 interactable.firstHoverEntered.AddListener(HoverEnterInteraction);
                 interactable.lastHoverExited.AddListener(HoverExitInteraction);
@@ -360,6 +472,7 @@ public class SimulationManagerInteraction : SimulationManager
         {
             Debug.Log($"[XR] zone pass-through : {zone.transform.name} (parent {(zone.transform.parent != null ? zone.transform.parent.name : "aucun")}) | actif={zone.gameObject.activeInHierarchy} | tag={zone.tag} | targetRenderer={(zone.TargetRenderer != null ? zone.TargetRenderer.name : "VIDE")} | propriete='{zone.hoverBoolProperty}'");
             PassThroughHoverZone z = zone;
+            if (!zonesBranchees.Contains(z)) zonesBranchees.Add(z);
             z.onHoverStarted.AddListener(() => OnZoneHover(z, true));
             z.onHoverEnded.AddListener(() => OnZoneHover(z, false));
             z.onSelected.AddListener(() => OnZoneSelected(z));
@@ -415,6 +528,7 @@ public class SimulationManagerInteraction : SimulationManager
     protected override void OtherUpdate()
     {
         if (!sceneInteractablesWired) WireSceneInteractables();
+        SynchroniserSurvol();
 
         if (debugMode && !Mathf.Approximately(rainIntentisty, currentRainIntentisty))
         {
@@ -476,6 +590,13 @@ public class SimulationManagerInteraction : SimulationManager
             UIManager.Instance.FermerMenuRadial();
             UIManager.Instance.SetHUDActif(false);
         }
+        else if (message.phase == "bilan")
+        {
+            // Fin de scenario : plus d'action, mais le score final et les actions utilisees restent affiches
+            interactionsAutorisees = false;
+            UIManager.Instance.FermerMenuRadial();
+            UIManager.Instance.SetHUDActif(true);
+        }
 
         // Limite d'actions
         if (!string.IsNullOrWhiteSpace(message.action_limit))
@@ -499,9 +620,11 @@ public class SimulationManagerInteraction : SimulationManager
         {
             case "0":
                 scenario = 0;
+                scenarioEnCours = true;
                 Scenario0.SetActive(true);
                 Scenario1.SetActive(false);
                 Scenario2.SetActive(false);
+                UIManager.Instance.ReinitialiserScore();
                 UIManager.Instance.SetDate("5 mai\n16:08");
                 UIManager.Instance.FermerMenuRadial();
                 interactionsAutorisees = false;
@@ -509,9 +632,11 @@ public class SimulationManagerInteraction : SimulationManager
 
             case "1":
                 scenario = 1;
+                scenarioEnCours = true;
                 Scenario0.SetActive(false);
                 Scenario1.SetActive(true);
                 Scenario2.SetActive(false);
+                UIManager.Instance.ReinitialiserScore();
                 UIManager.Instance.SetDate("12 avril\n11:37");
                 ReinitialiserDechets(); // les dechets poses a la main reapparaissent a chaque lancement du scenario 1
                 SedimentPile.ReinitialiserAlertes(); // l'alerte "filtre colmate" pourra de nouveau s'afficher
@@ -521,9 +646,11 @@ public class SimulationManagerInteraction : SimulationManager
 
             case "2":
                 scenario = 2;
+                scenarioEnCours = true;
                 Scenario0.SetActive(false);
                 Scenario1.SetActive(false);
                 Scenario2.SetActive(true);
+                UIManager.Instance.ReinitialiserScore();
                 UIManager.Instance.SetDate("3 août\n13:04");
                 lightingManager?.AppliquerMeteo("Summer");
                 break;
@@ -541,6 +668,7 @@ public class SimulationManagerInteraction : SimulationManager
                 break;
 
             case "menu":
+                scenarioEnCours = false; // plus de feedback de survol dans le menu
                 Scenario0.SetActive(false);
                 Scenario1.SetActive(false);
                 Scenario2.SetActive(false);
@@ -559,12 +687,42 @@ public class SimulationManagerInteraction : SimulationManager
             pile.Reinitialiser();
     }
 
+    // Replace le joueur au point de depart (retour au menu entre deux scenarios).
+    // initPosition est la position des PIEDS (XR Origin), comme le spawn initial envoye par GAMA :
+    // x/z placent la tete au-dessus de ce point, y place le sol du XR Origin.
+    // (Avant : MoveCameraToWorldLocation placait la CAMERA a initPosition.y, soit ~-0.1 dans la scene,
+    // d'ou la tete dans le sol au respawn.)
     private void ReplacerJoueur()
     {
-        CharacterController cc = xrOrigin.GetComponent<CharacterController>();
-        if (cc != null) cc.enabled = false;
-        xrOrigin.MoveCameraToWorldLocation(initPosition);
-        if (cc != null) cc.enabled = true;
+        if (xrOrigin == null) return;
+
+        Transform origin = xrOrigin.Origin != null ? xrOrigin.Origin.transform : xrOrigin.transform;
+        Transform cam = xrOrigin.Camera != null ? xrOrigin.Camera.transform : null;
+
+        CharacterController cc = origin.GetComponent<CharacterController>();
+        if (cc == null) cc = xrOrigin.GetComponent<CharacterController>();
+        bool ccWasEnabled = cc != null && cc.enabled;
+        if (ccWasEnabled) cc.enabled = false;
+
+        if (initPositionEstLesPieds)
+        {
+            // Decalage horizontal de la tete dans le XR Origin (le XR Simulator deplace la camera, pas l'origine)
+            Vector3 decalage = cam != null ? cam.position - origin.position : Vector3.zero;
+            origin.position = new Vector3(initPosition.x - decalage.x, initPosition.y, initPosition.z - decalage.z);
+        }
+        else
+        {
+            xrOrigin.MoveCameraToWorldLocation(initPosition);
+        }
+
+        if (ccWasEnabled) cc.enabled = true;
+
+        // Le limiteur de zone ne doit pas interpreter ce saut comme un deplacement a bloquer
+        PlayerZoneLimiter limiter = origin.GetComponentInParent<PlayerZoneLimiter>();
+        if (limiter == null) limiter = xrOrigin.GetComponentInChildren<PlayerZoneLimiter>();
+        if (limiter != null) limiter.ResetTracking();
+
+        Debug.Log($"[Respawn] Joueur replace : pieds en {origin.position}, tete en {(cam != null ? cam.position : Vector3.zero)}");
     }
 
 

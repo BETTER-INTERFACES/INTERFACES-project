@@ -2,6 +2,7 @@ using UnityEngine;
 using System.Collections.Generic;
 using System.Globalization;
 using TMPro;
+using UnityEngine.UI;
 
 public class MenuRadialManager : MonoBehaviour
 {
@@ -30,6 +31,36 @@ public class MenuRadialManager : MonoBehaviour
     private float tempsDernierScore = 0f;
 
     [SerializeField] private ProgressBar progressBarObj;
+
+    // ------------------------------------------------------------------
+    // Actions deja realisees : une meme action ne peut etre faite qu'une fois par noue et par partie.
+    // Cle = "<numero de noue>:<action>" (ex : "2:paillage"). Videe au lancement de chaque scenario
+    // (UIManager.ReinitialiserScore -> ReinitialiserActions).
+    // ------------------------------------------------------------------
+    private static readonly HashSet<string> actionsRealisees = new HashSet<string>();
+
+    // Methode appelee par le bouton (OnClick) -> action correspondante.
+    // Les trois boutons d'arrosage partagent la meme cle : on n'arrose qu'une fois, quel que soit le moment choisi.
+    private static readonly Dictionary<string, string> actionParMethode = new Dictionary<string, string>
+    {
+        { nameof(BoutonActionSensibilisation), "sensibilisation" },
+        { nameof(BoutonActionPlanterArbre), "arbre" },
+        { nameof(BoutonActionFlowers), "fleurs" },
+        { nameof(BoutonActionArroser), "arrosage" },
+        { "OuvrirSousMenuArrosage", "arrosage" }, // variante du bouton branchee sur UIManager
+        { nameof(BoutonActionArroserMaintenant), "arrosage" },
+        { nameof(BoutonArroserPlusTardOuTot), "arrosage" },
+        { nameof(BoutonActionReplanter), "flore_locale" },
+        { nameof(BoutonActionTondre), "tonte" },
+        { nameof(BoutonActionPaillage), "paillage" },
+        { nameof(BoutonActionBarriereVeg), "barriere_vegetale" },
+        { nameof(BoutonActionMetalFence), "barriere_metal" },
+        { nameof(BoutonActionGazon), "gazon" },
+    };
+
+    [Header("Actions deja realisees")]
+    [Tooltip("Message affiche si le joueur relance une action deja faite sur cette noue")]
+    [SerializeField] private string messageActionDejaRealisee = "Cette action a déjà été réalisée sur cette noue.";
 
     // AJOUT : racine du menu radial (UIRig.radialMenuRoot, sinon ce GameObject)
     private GameObject menuObject;
@@ -171,6 +202,82 @@ public class MenuRadialManager : MonoBehaviour
         
     }
 
+    /// <summary>Oublie toutes les actions realisees (appele au lancement d'un scenario).</summary>
+    public static void ReinitialiserActions()
+    {
+        actionsRealisees.Clear();
+    }
+
+    private static string Cle(int indexNoue, string action) => indexNoue + ":" + action;
+
+    // Numero de la noue active (GameplayManager.activeSwale), -1 si aucune
+    private static int IndexNoueActive()
+    {
+        SwaleController selected = GameplayManager.Instance != null ? GameplayManager.Instance.activeSwale : null;
+        return selected != null ? ExtraireIndex(selected.swaleId) : -1;
+    }
+
+    /// <summary>Vrai si l'action a deja ete realisee sur la noue active.</summary>
+    public bool ActionDejaRealisee(string action)
+    {
+        int idx = IndexNoueActive();
+        return idx >= 0 && actionsRealisees.Contains(Cle(idx, action));
+    }
+
+    // A appeler en debut de bouton : si l'action est deja faite sur cette noue, previent le joueur,
+    // ferme le menu et renvoie true (pas d'effet, pas d'action decomptee). Sinon l'enregistre et renvoie false.
+    private bool BloquerSiDejaRealisee(string action, string nbssId)
+    {
+        int idx = ExtraireIndex(nbssId);
+        if (idx < 0) return false;
+
+        if (!actionsRealisees.Add(Cle(idx, action)))
+        {
+            Debug.Log($"[Menu] Action '{action}' deja realisee sur {nbssId} : ignoree.");
+            SendingMessages.Show(messageActionDejaRealisee, 4f, Color.yellow);
+            FermerMenu();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Grise les boutons des actions deja realisees sur la noue active.
+    /// Appelee par UIManager a l'ouverture du menu radial et du sous-menu d'arrosage.
+    /// </summary>
+    public void ActualiserBoutons()
+    {
+        int idx = IndexNoueActive();
+        ActualiserBoutons(SC2_Buttons, idx);
+        ActualiserBoutons(conteneurNBSSArea, idx);
+        ActualiserBoutons(conteneurArrosage, idx);
+    }
+
+    private static void ActualiserBoutons(GameObject conteneur, int idx)
+    {
+        if (conteneur == null) return;
+
+        foreach (Button bouton in conteneur.GetComponentsInChildren<Button>(true))
+        {
+            string action = ActionDuBouton(bouton);
+            if (action == null) continue;
+            bouton.interactable = idx < 0 || !actionsRealisees.Contains(Cle(idx, action));
+        }
+    }
+
+    // Action associee a un bouton, d'apres la methode branchee sur son OnClick (null si aucune connue)
+    private static string ActionDuBouton(Button bouton)
+    {
+        int n = bouton.onClick.GetPersistentEventCount();
+        for (int i = 0; i < n; i++)
+        {
+            string methode = bouton.onClick.GetPersistentMethodName(i);
+            if (!string.IsNullOrEmpty(methode) && actionParMethode.TryGetValue(methode, out string action))
+                return action;
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------
     // Contexte de l'action : la noue active est choisie par GameplayManager.SelectionnerNoue
     // (le menu est ouvert par UIManager.OuvrirMenuRadial, pas par OuvrirMenu ci-dessus).
@@ -310,6 +417,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionSensibilisation()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("sensibilisation", nbssId)) return;
 
         VerifierReference(swale.sensibilisationSign, "sensibilisationSign", swale);
         swale.ActiverPanneau();
@@ -321,6 +429,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionPlanterArbre()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("arbre", nbssId)) return;
 
         VerifierReference(swale.plantedTree, "plantedTree", swale);
         swale.ActiverArbre();
@@ -329,15 +438,22 @@ public class MenuRadialManager : MonoBehaviour
         SimulationManager.Instance.SendMessageToGama(nbssId + ":" + "3");
     }
 
+    // Scenario 1 : bouton « Effectuer curage ». Passe par GameplayManager.CurerFiltre, comme l'ancien curage direct :
+    // message de l'action (Action_Curage), commande GAMA "curage" et quota d'actions geres au meme endroit.
     public void BoutonActionCurage()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
-        EnvoyerCommandeGama("curage", filterId);
+
+        if (GameplayManager.Instance != null) GameplayManager.Instance.CurerFiltre(filterId);
+        else EnvoyerCommandeGama("curage", filterId);
+
+        FermerMenu();
     }
 
     public void BoutonActionFlowers()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("fleurs", nbssId)) return;
 
         // Affichage : fleurs posees a la main dans la scene (comme le paillage).
         // Le groupe peut etre renseigne sur le SwaleController de la zone ou sur un parent (ex : la racine NBSS).
@@ -352,14 +468,23 @@ public class MenuRadialManager : MonoBehaviour
     //Open submenu to choose at which time to water the plants
     public void BoutonActionArroser()
     {
+        if (ActionDejaRealisee("arrosage"))
+        {
+            SendingMessages.Show(messageActionDejaRealisee, 4f, Color.yellow);
+            FermerMenu();
+            return;
+        }
+
         conteneurArrosage.SetActive(true);
         SC1_Buttons.SetActive(false);
         SC2_Buttons.SetActive(false);
+        ActualiserBoutons();
     }
 
     public void BoutonActionReplanter()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("flore_locale", nbssId)) return;
 
         // Affichage : flore resistante posee a la main dans la scene (comme les fleurs).
         // Le groupe peut etre renseigne sur le SwaleController de la zone ou sur un parent (ex : la racine NBSS).
@@ -374,6 +499,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionTondre()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("tonte", nbssId)) return;
 
         VerifierReference(swale.grassObject, "grassObject", swale);
         swale.TondreHerbe();
@@ -385,6 +511,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionPaillage()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("paillage", nbssId)) return;
 
         VerifierReference(swale.paillageObject, "paillageObject", swale);
         swale.ActiverPaillage();
@@ -396,6 +523,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionBarriereVeg()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("barriere_vegetale", nbssId)) return;
 
         VerifierReference(swale.vegetalFenceGroup, "vegetalFenceGroup", swale);
         swale.ActiverBarriereVegetale();
@@ -407,6 +535,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionMetalFence()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("barriere_metal", nbssId)) return;
 
         VerifierReference(swale.metalFenceGroup, "metalFenceGroup", swale);
         swale.ActiverBarriereMetal();
@@ -418,6 +547,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionGazon()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("gazon", nbssId)) return;
 
         VerifierReference(swale.grassObject, "grassObject", swale);
         if (swale.grassObject != null)
@@ -446,6 +576,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonActionArroserMaintenant()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("arrosage", nbssId)) return;
 
         AppliquerAspect(swale, swale.burntMat, Color.black);
         ValiderAction(-5f);
@@ -456,6 +587,7 @@ public class MenuRadialManager : MonoBehaviour
     public void BoutonArroserPlusTardOuTot()
     {
         if (!TryGetContext(out SwaleController swale, out string nbssId, out string filterId)) { FermerMenu(); return; }
+        if (BloquerSiDejaRealisee("arrosage", nbssId)) return;
 
         AppliquerAspect(swale, swale.healthyMat, new Color(0, 58f / 255f, 0));
         EnvoyerCommandeGama("water_late_early", filterId);
