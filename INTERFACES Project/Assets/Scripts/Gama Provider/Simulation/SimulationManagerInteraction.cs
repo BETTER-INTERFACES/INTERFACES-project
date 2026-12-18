@@ -40,6 +40,10 @@ public class SimulationManagerInteraction : SimulationManager
     [Tooltip("Nom (Reference) de la propriete Boolean du shader des noues (filter_media), passee a 1 au survol et a 0 ensuite. Pour la zone nbss_area, le nom est regle sur son PassThroughHoverZone.")]
     public string hoverBoolProperty = "_Hover";
 
+    [Header("Transitions")]
+    [Tooltip("Fondu au noir a chaque changement de phase ou de scenario envoye par GAMA (ScreenFader).")]
+    public bool fonduChangementPhase = true;
+
     [Header("Debug")]
     public bool debugMode = false;
     [Range(0f, 1f)] public float rainIntentisty = 0.0f;
@@ -313,10 +317,16 @@ public class SimulationManagerInteraction : SimulationManager
     }
 
     // Le menu de la zone n'existe qu'en scenario 2 (en scenario 1, seul le curage direct est prevu)
+    // Un clic sur une zone ferme ou remplace le menu radial deja ouvert (ex : menu du media filtrant -> menu de la noue).
+    // Les clics sur les boutons du menu sont filtres par PassThroughHoverZone (rayon sur un element UI).
     private void OnZoneSelected(PassThroughHoverZone zone)
     {
-        if (scenario != 2) return;
-        if (UIManager.Instance != null && UIManager.Instance.IsRadialMenuOpen) return; // clic sur le menu lui-meme
+        if (scenario != 2)
+        {
+            // Pas de menu pour la zone : le clic referme simplement le menu ouvert
+            if (UIManager.Instance != null && UIManager.Instance.IsRadialMenuOpen) UIManager.Instance.FermerMenuRadial();
+            return;
+        }
 
         TraiterSelection(zone.gameObject);
     }
@@ -547,17 +557,53 @@ public class SimulationManagerInteraction : SimulationManager
             NBSSMessage = null;
         }
 
-        // Traite tous les messages recus depuis la derniere frame, dans l'ordre
+        // Traite tous les messages recus depuis la derniere frame, dans l'ordre.
+        // Un changement de phase passe par un fondu au noir : le message est traite une fois l'ecran noir,
+        // et les messages suivants attendent ce moment pour garder l'ordre.
         while (true)
         {
+            if (fonduChangementPhase && ScreenFader.Instance.AttendNoir) break;
+
             GAMAMessage2 next = null;
             lock (messageLock)
             {
                 if (pendingMessages.Count > 0) next = pendingMessages.Dequeue();
             }
             if (next == null) break;
+
+            if (fonduChangementPhase && EstChangementDePhase(next))
+            {
+                ScreenFader.Instance.cameraCible = xrOrigin != null ? xrOrigin.Camera : null;
+                ScreenFader.Instance.LancerTransition(() => ProcessMessage(next));
+                break;
+            }
             ProcessMessage(next);
         }
+    }
+
+    // Dernier scenario et derniere phase vus, pour reperer un changement (fondu au noir)
+    private string scenarioPrecedent = "";
+    private string phasePrecedente = "";
+
+    // Vrai si le message change de scenario (0, 1, 2, 2a, menu...) ou de phase (passive, active, bilan)
+    private bool EstChangementDePhase(GAMAMessage2 message)
+    {
+        bool change = false;
+
+        if (!string.IsNullOrEmpty(message.scenario) && message.scenario != scenarioPrecedent)
+        {
+            scenarioPrecedent = message.scenario;
+            if (message.scenario == "menu") phasePrecedente = "";
+            change = true;
+        }
+
+        if (!string.IsNullOrEmpty(message.phase) && message.phase != phasePrecedente)
+        {
+            phasePrecedente = message.phase;
+            change = true;
+        }
+
+        return change;
     }
 
     private void ProcessMessage(GAMAMessage2 message)
@@ -626,6 +672,7 @@ public class SimulationManagerInteraction : SimulationManager
                 Scenario2.SetActive(false);
                 UIManager.Instance.ReinitialiserScore();
                 UIManager.Instance.SetDate("5 mai\n16:08");
+                ReinitialiserScene(); // la scene repart de son etat d'origine
                 UIManager.Instance.FermerMenuRadial();
                 interactionsAutorisees = false;
                 break;
@@ -639,6 +686,7 @@ public class SimulationManagerInteraction : SimulationManager
                 UIManager.Instance.ReinitialiserScore();
                 UIManager.Instance.SetDate("12 avril\n11:37");
                 ReinitialiserDechets(); // les dechets poses a la main reapparaissent a chaque lancement du scenario 1
+                ReinitialiserScene(); // la scene repart de son etat d'origine
                 SedimentPile.ReinitialiserAlertes(); // l'alerte "filtre colmate" pourra de nouveau s'afficher
                 // Appel LightingManager au lieu de modifier RenderSettings
                 lightingManager?.AppliquerMeteo("Autumn_Fail"); // ambiance pluvieuse (Lighting_Rainy) : pluie torrentielle du scenario 1
@@ -652,11 +700,12 @@ public class SimulationManagerInteraction : SimulationManager
                 Scenario2.SetActive(true);
                 UIManager.Instance.ReinitialiserScore();
                 UIManager.Instance.SetDate("3 août\n13:04");
+                ReinitialiserScene(); // les actions de la partie precedente (barrieres, paillage, fleurs, herbe...) sont effacees
                 lightingManager?.AppliquerMeteo("Summer");
                 break;
 
             case "2a":
-                scenario2Fail.SetActive(true);
+                if (scenario2Fail != null) scenario2Fail.SetActive(true);
                 UIManager.Instance.SetDate("23 septembre\n9h40");
                 lightingManager?.AppliquerMeteo("Autumn_Fail");
                 break;
@@ -678,6 +727,16 @@ public class SimulationManagerInteraction : SimulationManager
                 ReplacerJoueur();
                 break;
         }
+    }
+
+    // Remet la scene dans son etat d'origine au lancement d'un scenario :
+    // objets poses par les actions du joueur (SwaleController), materiaux de l'herbe et des noues,
+    // et decor de la fin "echec" du scenario 2, qui restait affiche apres le retour au menu.
+    private void ReinitialiserScene()
+    {
+        SwaleController.ReinitialiserTous();
+        if (scenario2Fail != null) scenario2Fail.SetActive(false);
+        if (GameplayManager.Instance != null) GameplayManager.Instance.activeSwale = null;
     }
 
     // Fait reapparaitre tous les tas de dechets poses a la main (WastePile)

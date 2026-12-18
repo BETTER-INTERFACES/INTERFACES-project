@@ -49,16 +49,15 @@ public class InterfaceButton : MonoBehaviour
         SetActive(ui.displayCanvas, true);
     }
 
+    /// <summary>
+    /// Passe a la phase suivante. Le bouton Skip du HUD est desormais gere par SkipButtonController
+    /// (apparition apres un delai, clic en VR). Cette methode reste disponible pour les autres boutons
+    /// ou raccourcis et utilise la meme sequence : score courant (format invariant) puis "skip".
+    /// </summary>
     public void SkipPhase()
     {
         Debug.Log("Skip to next phase");
-
-        if (SimulationManager.Instance != null)
-            SimulationManager.Instance.SendMessageToGama(ui.progressBar.BarValue.ToString());
-        else
-            Debug.LogError("[InterfaceButton] SimulationManager.Instance est null");
-
-        SendScenarioMessage("skip");
+        SkipButtonController.EnvoyerSkip();
     }
 
     public void SeeCommands()

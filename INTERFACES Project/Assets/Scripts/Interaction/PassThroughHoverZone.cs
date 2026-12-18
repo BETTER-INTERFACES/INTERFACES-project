@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Interactors.Casters;
@@ -190,10 +191,26 @@ public class PassThroughHoverZone : MonoBehaviour
 
             if (interactor.selectInput.ReadWasPerformedThisFrame())
             {
+                // Le rayon traverse la zone mais pointe un bouton UI (menu radial, HUD) : c'est le clic du bouton,
+                // pas celui de la zone. Avant, SimulationManagerInteraction bloquait tous les clics de zone
+                // tant que le menu radial etait ouvert, ce qui empechait d'ouvrir le menu de la noue.
+                if (PointeUnElementUI(interactor))
+                    return;
+
                 onSelected?.Invoke();
                 return;
             }
         }
+    }
+
+    /// <summary>Vrai si l'interacteur (ou la souris du simulateur) pointe un element UI.</summary>
+    public static bool PointeUnElementUI(NearFarInteractor interactor)
+    {
+        if (interactor != null && interactor.TryGetCurrentUIRaycastResult(out RaycastResult resultat) && resultat.gameObject != null)
+            return true;
+
+        EventSystem es = EventSystem.current;
+        return es != null && es.IsPointerOverGameObject();
     }
 
     private bool SegmentTouchesZone(Vector3 start, Vector3 end)

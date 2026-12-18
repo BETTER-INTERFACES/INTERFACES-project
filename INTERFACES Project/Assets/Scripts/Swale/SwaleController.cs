@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 public class SwaleController : MonoBehaviour
 {
@@ -83,14 +84,105 @@ public class SwaleController : MonoBehaviour
     }
 
     // Méthodes simples appelées par le GameManager
-    public void ActiverBarriereVegetale() => SetActif(vegetalFenceGroup, true);
-    public void ActiverBarriereMetal() => SetActif(metalFenceGroup, true);
-    public void ActiverPaillage() => SetActif(paillageObject, true);
-    public void ActiverPanneau() => SetActif(sensibilisationSign, true);
-    public void ActiverArbre() => SetActif(plantedTree, true);
-    public void ActiverFleurs() => SetActif(flowersGroup, true);
-    public void ActiverFloreLocale() => SetActif(localFloraGroup, true);
-    public void TondreHerbe() => SetActif(grassObject, false);
+    // (EtatInitial() avant chaque modification : l'etat d'origine est memorise avant la 1re action)
+    public void ActiverBarriereVegetale() { EtatInitial(); SetActif(vegetalFenceGroup, true); }
+    public void ActiverBarriereMetal() { EtatInitial(); SetActif(metalFenceGroup, true); }
+    public void ActiverPaillage() { EtatInitial(); SetActif(paillageObject, true); }
+    public void ActiverPanneau() { EtatInitial(); SetActif(sensibilisationSign, true); }
+    public void ActiverArbre() { EtatInitial(); SetActif(plantedTree, true); }
+    public void ActiverFleurs() { EtatInitial(); SetActif(flowersGroup, true); }
+    public void ActiverFloreLocale() { EtatInitial(); SetActif(localFloraGroup, true); }
+    public void TondreHerbe() { EtatInitial(); SetActif(grassObject, false); }
+
+    // ------------------------------------------------------------------
+    // REINITIALISATION : les actions du joueur (barrieres, paillage, panneau, arbre, fleurs, flore locale,
+    // tonte, gazon jauni, materiau brule / sain) modifient la scene et rien ne les annulait :
+    // en relancant le scenario 2, on retrouvait les modifs de la partie precedente.
+    // L'etat d'origine est memorise au premier reveil du composant, puis restaure par Reinitialiser().
+    // ------------------------------------------------------------------
+
+    private bool etatMemorise;
+    private readonly Dictionary<GameObject, bool> actifsInitiaux = new Dictionary<GameObject, bool>();
+    private readonly Dictionary<Renderer, Material[]> materiauxInitiaux = new Dictionary<Renderer, Material[]>();
+
+    private void Awake()
+    {
+        EtatInitial();
+    }
+
+    /// <summary>Memorise l'etat d'origine (une seule fois) : objets actifs/inactifs et materiaux.</summary>
+    public void EtatInitial()
+    {
+        if (etatMemorise) return;
+        etatMemorise = true;
+
+        MemoriserActif(vegetalFenceGroup);
+        MemoriserActif(metalFenceGroup);
+        MemoriserActif(paillageObject);
+        MemoriserActif(sensibilisationSign);
+        MemoriserActif(plantedTree);
+        MemoriserActif(flowersGroup);
+        MemoriserActif(localFloraGroup);
+
+        // Herbe : l'action Gazon cache une partie des brins et jaunit les autres, l'arrosage change leur teinte
+        if (grassObject != null)
+        {
+            foreach (Transform t in grassObject.GetComponentsInChildren<Transform>(true))
+                MemoriserActif(t.gameObject);
+            foreach (Renderer r in grassObject.GetComponentsInChildren<Renderer>(true))
+                MemoriserMateriaux(r);
+        }
+
+        // Materiau de la noue (burntMat / healthyMat appliques par l'arrosage)
+        if (swaleRenderers != null)
+            foreach (Renderer r in swaleRenderers)
+                MemoriserMateriaux(r);
+    }
+
+    private void MemoriserActif(GameObject obj)
+    {
+        if (obj != null && !actifsInitiaux.ContainsKey(obj)) actifsInitiaux[obj] = obj.activeSelf;
+    }
+
+    private void MemoriserMateriaux(Renderer r)
+    {
+        if (r != null && !materiauxInitiaux.ContainsKey(r)) materiauxInitiaux[r] = r.sharedMaterials;
+    }
+
+    /// <summary>
+    /// Remet la noue dans son etat d'origine (avant toute action du joueur).
+    /// Les sediments ne sont pas concernes : ils suivent les valeurs envoyees par GAMA.
+    /// </summary>
+    public void Reinitialiser()
+    {
+        if (!etatMemorise) return; // jamais reveille, donc jamais modifie
+
+        foreach (KeyValuePair<GameObject, bool> e in actifsInitiaux)
+            if (e.Key != null && e.Key.activeSelf != e.Value) e.Key.SetActive(e.Value);
+
+        foreach (KeyValuePair<Renderer, Material[]> e in materiauxInitiaux)
+        {
+            if (e.Key == null) continue;
+
+            // "rend.material.color = ..." (arrosage) a cree des copies de materiau : on les detruit avant de remettre l'original
+            foreach (Material m in e.Key.sharedMaterials)
+                if (m != null && System.Array.IndexOf(e.Value, m) < 0 && m.name.EndsWith("(Instance)")) Destroy(m);
+
+            e.Key.sharedMaterials = e.Value;
+        }
+    }
+
+    /// <summary>Reinitialise toutes les noues de la scene (actives ou non). Appelee au lancement de chaque scenario.</summary>
+    public static void ReinitialiserTous()
+    {
+        int n = 0;
+        foreach (SwaleController sc in FindObjectsByType<SwaleController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            sc.Reinitialiser();
+            n++;
+        }
+        Debug.Log($"[Swale] {n} noue(s) remise(s) dans leur etat d'origine.");
+    }
 
     /// <summary>
     /// Affiche ou cache le visuel des sediments selon SedimentsFM.

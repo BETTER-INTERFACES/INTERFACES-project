@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using TMPro;
 
 [DefaultExecutionOrder(-50)] // s'execute avant les autres scripts, apres PlatformModeSwitcher
@@ -32,6 +33,20 @@ public class UIManager : MonoBehaviour
     private bool radialMenuIsScreenSpace;
     private Coroutine timerCoroutine;
 
+    // Objet et type pour lesquels le menu radial est ouvert : un nouveau clic sur le meme objet le referme
+    private Transform cibleMenuOuvert;
+    private string typeMenuOuvert;
+
+    [Header("Fermeture du menu radial")]
+    [Tooltip("Ferme le menu radial quand on appuie sur la gachette en visant le vide (aucune UI, aucun objet, aucune zone).")]
+    [SerializeField] private bool fermerMenuAuClicDansLeVide = true;
+    [Tooltip("Delai en secondes entre deux recherches des interacteurs et des zones dans la scene.")]
+    [SerializeField] private float intervalleRechercheInteracteurs = 1f;
+
+    private NearFarInteractor[] interacteurs = new NearFarInteractor[0];
+    private PassThroughHoverZone[] zonesSurvol = new PassThroughHoverZone[0];
+    private float prochaineRechercheInteracteurs;
+
     [Header("Placement du menu radial (casque)")]
     [Tooltip("Distance souhaitee entre le joueur et le menu (metres)")]
     [SerializeField] private float menuDistance = 2.2f;
@@ -48,6 +63,49 @@ public class UIManager : MonoBehaviour
     {
         Instance = this;
         ApplyRig();
+    }
+
+    // ---------------------------------------------------------------
+    // Fermeture du menu radial au clic dans le vide.
+    // Les clics sur un objet sont geres par OuvrirMenuRadial (autre objet : son menu s'ouvre,
+    // meme objet : le menu se ferme), les clics sur les boutons par le bouton lui-meme.
+    // ---------------------------------------------------------------
+
+    private void Update()
+    {
+        if (!fermerMenuAuClicDansLeVide || !IsRadialMenuOpen) return;
+
+        if (Time.unscaledTime >= prochaineRechercheInteracteurs)
+        {
+            interacteurs = FindObjectsByType<NearFarInteractor>(FindObjectsSortMode.None);
+            zonesSurvol = FindObjectsByType<PassThroughHoverZone>(FindObjectsSortMode.None);
+            prochaineRechercheInteracteurs = Time.unscaledTime + intervalleRechercheInteracteurs;
+        }
+
+        for (int i = 0; i < interacteurs.Length; i++)
+        {
+            NearFarInteractor interacteur = interacteurs[i];
+            if (interacteur == null || !interacteur.isActiveAndEnabled) continue;
+            if (!interacteur.selectInput.ReadWasPerformedThisFrame()) continue;
+            if (VisePasLeVide(interacteur)) continue;
+
+            FermerMenuRadial();
+            return;
+        }
+    }
+
+    // Vrai si le clic vise quelque chose qui a son propre comportement (UI, objet, zone nbss_area)
+    private bool VisePasLeVide(NearFarInteractor interacteur)
+    {
+        if (PassThroughHoverZone.PointeUnElementUI(interacteur)) return true;
+        if (interacteur.hasHover || interacteur.hasSelection) return true;
+
+        for (int i = 0; i < zonesSurvol.Length; i++)
+        {
+            PassThroughHoverZone zone = zonesSurvol[i];
+            if (zone != null && zone.isActiveAndEnabled && zone.IsHovered) return true;
+        }
+        return false;
     }
 
     // Copie les references de la variante d'UI active (simulateur ou casque)
@@ -128,14 +186,17 @@ public class UIManager : MonoBehaviour
             return;
         }
 
+        // Comparaison insensible a la casse : les tags Unity sont en minuscules ("nbss_area")
+        string type = string.IsNullOrEmpty(typeObjet) ? "" : typeObjet.ToLowerInvariant();
+
+        // Nouveau clic sur l'objet dont le menu est deja ouvert : on le referme
+        bool memeObjet = IsRadialMenuOpen && cible != null && cible == cibleMenuOuvert && type == typeMenuOuvert;
         FermerMenuRadial();
+        if (memeObjet) return;
 
         // Le menu doit etre actif lui-meme : FermerMenuRadial ne desactive que les conteneurs
         radialMenuRoot.SetActive(true);
         PlacerMenuRadial(cible);
-
-        // Comparaison insensible a la casse : les tags Unity sont en minuscules ("nbss_area")
-        string type = string.IsNullOrEmpty(typeObjet) ? "" : typeObjet.ToLowerInvariant();
 
         if (type == "nbss_area" && scenario != 1)
         {
@@ -150,6 +211,13 @@ public class UIManager : MonoBehaviour
         else
         {
             Debug.Log($"UIManager : aucun menu pour l'objet '{typeObjet}' dans le scenario {scenario}.");
+            FermerMenuRadial(); // rien a afficher : le menu ne reste pas declare ouvert aupres de RadialMenuAnchor
+        }
+
+        if (IsRadialMenuOpen)
+        {
+            cibleMenuOuvert = cible;
+            typeMenuOuvert = type;
         }
 
         // Grise les actions deja realisees sur cette noue
@@ -240,6 +308,9 @@ public class UIManager : MonoBehaviour
 
     public void FermerMenuRadial()
     {
+        cibleMenuOuvert = null;
+        typeMenuOuvert = null;
+
         if (RadialMenuAnchor.Active != null) RadialMenuAnchor.Active.Hide();
 
         if (conteneurFilterMedia != null) conteneurFilterMedia.SetActive(false);

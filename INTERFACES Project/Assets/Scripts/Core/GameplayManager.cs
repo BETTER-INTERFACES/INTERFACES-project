@@ -191,6 +191,7 @@ public class GameplayManager : MonoBehaviour
             if (tagObjet != "filter_media" || string.IsNullOrEmpty(id) || !id.ToLowerInvariant().StartsWith("filter_media"))
             {
                 Debug.Log($"[Gameplay] Scenario 1 : '{tagObjet}' ({id ?? "sans id"}) n'est pas un média filtrant, pas de menu de curage.");
+                if (UIManager.Instance != null) UIManager.Instance.FermerMenuRadial(); // le clic referme le menu ouvert
                 return;
             }
         }

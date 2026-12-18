@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
@@ -21,6 +22,8 @@ public class UIRig : MonoBehaviour
     public ProgressBar progressBar;
     [Tooltip("Texte de la phase en cours (Observation, Action...). A placer au-dessus de la barre potentiel de biodiversite.")]
     public TMP_Text phaseText;
+    [Tooltip("Optionnel : bouton Skip (passer la phase). Vide : SkipButtonController cherche un objet nomme 'SkipButton' sous le Display Canvas.")]
+    public Button skipButton;
 
     [Header("Panels")]
     public GameObject displayCanvas;

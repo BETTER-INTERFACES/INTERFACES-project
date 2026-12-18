@@ -7,6 +7,12 @@ using UnityEngine.Serialization;
 /// Usage simple :  TooltipManager.Instance.Show("Texte", cible);  puis  TooltipManager.Instance.Hide();
 /// L'ancienne API AfficherTooltip / MasquerTooltip est conservée.
 /// Zone d'infos : ShowInfo / HideInfo ajoutent une zone de texte dans le même panneau (utilisée par VRHoverObjetSimple).
+///
+/// Discrétion en VR (section "Discrétion") :
+/// - délai de survol avant apparition, pour que le rayon qui balaie le sol ne fasse pas surgir le panneau ;
+/// - masquage automatique après quelques secondes, il revient si la santé change ou au survol suivant ;
+/// - masqué quand le joueur se tient au dessus de la noue (le panneau se retrouvait collé devant les yeux) ;
+/// - taille réduite quand le panneau est proche, pour qu'il n'occupe pas tout le champ de vision.
 /// </summary>
 [DisallowMultipleComponent]
 public class TooltipManager : MonoBehaviour
@@ -65,7 +71,6 @@ public class TooltipManager : MonoBehaviour
     [Tooltip("Lissage du déplacement en secondes. 0 = suit instantanément.")]
     [SerializeField, Min(0f)] private float followSmoothTime = 0.05f;
 
-    // AJOUT : recul quand le joueur s'approche
     [Tooltip("Distance horizontale minimale entre la caméra et le tooltip. Il recule quand le joueur s'approche. 0 = désactivé.")]
     [SerializeField, Min(0f)] private float minDistanceFromCamera = 1f;
 
@@ -75,7 +80,6 @@ public class TooltipManager : MonoBehaviour
     [Tooltip("Distance maximale du recul par rapport à la caméra. 0 = illimité.")]
     [SerializeField, Min(0f)] private float maxDistanceFromCamera = 4f;
 
-    // AJOUT : évite la superposition avec le menu radial
     [Header("Menu radial")]
     [Tooltip("Masque le tooltip (avec fondu) quand il se trouverait sur le menu radial ouvert. Il réapparaît à la fermeture du menu.")]
     [SerializeField] private bool hideWhenOverlappingRadialMenu = true;
@@ -84,11 +88,34 @@ public class TooltipManager : MonoBehaviour
     [SerializeField, Min(0f)] private float radialMenuClearance = 1.2f;
 
     // ------------------------------------------------------------------
+    // AJOUT : Discrétion (tooltip principal = nom + barre de vie de la noue)
+    // ------------------------------------------------------------------
+    [Header("Discrétion (tooltip principal)")]
+    [Tooltip("Temps de survol continu (secondes) avant l'apparition du nom et de la vie. Évite que le panneau surgisse quand le rayon balaie la noue. 0 = immédiat.")]
+    [SerializeField, Min(0f)] private float showDelay = 0.6f;
+
+    [Tooltip("Le panneau se masque (fondu) après ce temps d'affichage, même si la noue est encore survolée. Il revient au survol suivant ou si la vie change. 0 = jamais.")]
+    [SerializeField, Min(0f)] private float autoHideAfter = 5f;
+
+    [Tooltip("Après un masquage automatique, le panneau réapparaît si la vie change d'au moins ce nombre de points (sur 100). 0 = ne réapparaît pas sur changement de vie.")]
+    [SerializeField, Min(0f)] private float reshowOnHealthChange = 5f;
+
+    [Tooltip("Masque le panneau quand le joueur se tient au dessus de la noue (le point d'ancrage est presque sous ses pieds). C'est le cas où il se retrouvait collé devant les yeux.")]
+    [SerializeField] private bool hideWhenPlayerAboveTarget = true;
+
+    [Tooltip("Distance horizontale (mètres) entre la tête et le point d'ancrage sous laquelle le joueur est considéré au dessus de la noue.")]
+    [SerializeField, Min(0f)] private float playerAboveRadius = 0.4f;
+
+    // ------------------------------------------------------------------
     // Taille
     // ------------------------------------------------------------------
     [Header("Taille")]
     [Tooltip("Garde une taille apparente à peu près constante selon la distance à la caméra.")]
     [SerializeField] private bool scaleWithDistance = false;
+
+    [Tooltip("AJOUT : réduit le panneau quand il est plus proche que Reference Distance (jamais agrandi). Ignoré si Scale With Distance est coché.")]
+    [SerializeField] private bool shrinkWhenClose = true;
+
     [SerializeField, Min(0.1f)] private float referenceDistance = 2f;
     [SerializeField, Min(0.01f)] private float minScale = 0.5f;
     [SerializeField, Min(0.01f)] private float maxScale = 2f;
@@ -133,7 +160,7 @@ public class TooltipManager : MonoBehaviour
     private string lastInfoMessage;
     private bool placedOnMain = true;
     private bool warnedNoInfoText;
-    private bool hiddenByRadialMenu; // AJOUT
+    private bool hiddenByRadialMenu;
     private Camera cachedMain;
     private float lastHealthPercent = -1f;
     private SwaleController targetSwale;
@@ -141,10 +168,17 @@ public class TooltipManager : MonoBehaviour
     private bool hasLegacyHealth;   // valeur passée par l'ancienne API, utilisée seulement si aucun SwaleController n'est trouvé
     private float legacyHealth;
 
+    // AJOUT : discrétion
+    private float mainStartTime;          // début du survol courant (sert au délai et au masquage auto)
+    private bool autoHidden;              // masqué après autoHideAfter secondes
+    private float healthAtAutoHide = -1f; // vie au moment du masquage auto, pour réapparaître si elle change
+    private bool playerAboveTarget;       // joueur au dessus du point d'ancrage
+
     // ------------------------------------------------------------------
     // API publique
     // ------------------------------------------------------------------
-    public bool IsVisible => visible;
+    /// <summary>Vrai seulement si le panneau est réellement visible (pas en attente du délai, ni masqué par la discrétion ou le menu radial).</summary>
+    public bool IsVisible => visible && !IsSuppressed() && !hiddenByRadialMenu;
     public Transform Target => target;
     public Transform InfoTarget => infoTarget;
 
@@ -170,6 +204,7 @@ public class TooltipManager : MonoBehaviour
         }
 
         bool targetChanged = targetObject != target;
+        bool newHover = targetChanged || !mainActive;
         if (targetChanged) SetTarget(targetObject);
 
         healthFromTarget = healthFromSwale;
@@ -183,6 +218,14 @@ public class TooltipManager : MonoBehaviour
         {
             lastMessage = message;
             messageText.text = message;
+        }
+
+        // AJOUT : nouveau survol = délai et masquage auto repartent de zéro
+        if (newHover)
+        {
+            mainStartTime = Time.unscaledTime;
+            autoHidden = false;
+            healthAtAutoHide = -1f;
         }
 
         bool snap = targetChanged || !visible || !canvas.activeSelf;
@@ -260,6 +303,7 @@ public class TooltipManager : MonoBehaviour
 
         mainActive = false;
         target = null;
+        autoHidden = false;
         Log("Masqué");
 
         if (canvas == null) return;
@@ -349,7 +393,8 @@ public class TooltipManager : MonoBehaviour
     {
         if (canvas.activeSelf) return;
 
-        if (canvasGroup != null) canvasGroup.alpha = fadeDuration > 0f ? 0f : 1f;
+        // MODIFIE : reste à 0 tant que le délai de survol n'est pas écoulé (sinon flash d'une frame sans fondu)
+        if (canvasGroup != null) canvasGroup.alpha = (fadeDuration > 0f || IsSuppressed()) ? 0f : 1f;
         canvas.SetActive(true);
     }
 
@@ -386,6 +431,50 @@ public class TooltipManager : MonoBehaviour
     private Transform GetPlacementTarget()
     {
         return (mainActive && target != null) ? target : infoTarget;
+    }
+
+    // ------------------------------------------------------------------
+    // AJOUT : Discrétion
+    // ------------------------------------------------------------------
+    /// <summary>
+    /// Vrai quand le tooltip principal est actif mais ne doit pas être montré :
+    /// délai de survol pas encore écoulé, masquage automatique, ou joueur au dessus de la noue.
+    /// La zone d'infos (VRHoverObjetSimple) n'est jamais concernée : si elle est active, le panneau reste visible.
+    /// </summary>
+    private bool IsSuppressed()
+    {
+        if (!mainActive || infoActive) return false;
+        if (showDelay > 0f && Time.unscaledTime - mainStartTime < showDelay) return true;
+        if (autoHidden) return true;
+        if (hideWhenPlayerAboveTarget && playerAboveTarget) return true;
+        return false;
+    }
+
+    /// <summary>Gère le masquage automatique et la réapparition quand la vie change.</summary>
+    private void UpdateAutoHide()
+    {
+        if (!mainActive || autoHideAfter <= 0f) return;
+
+        if (!autoHidden)
+        {
+            if (Time.unscaledTime - mainStartTime >= showDelay + autoHideAfter)
+            {
+                autoHidden = true;
+                healthAtAutoHide = lastHealthPercent;
+                Log("Masquage automatique");
+            }
+            return;
+        }
+
+        // Réapparition immédiate (sans délai) si la vie a assez changé depuis le masquage
+        if (reshowOnHealthChange > 0f && healthAtAutoHide >= 0f && lastHealthPercent >= 0f
+            && Mathf.Abs(lastHealthPercent - healthAtAutoHide) >= reshowOnHealthChange)
+        {
+            autoHidden = false;
+            healthAtAutoHide = -1f;
+            mainStartTime = Time.unscaledTime - showDelay;
+            Log($"Réaffiché : la vie a changé ({lastHealthPercent:F0}%)");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -431,6 +520,7 @@ public class TooltipManager : MonoBehaviour
         {
             UpdatePlacement(false);
             if (mainActive && healthFromTarget) SyncHealthFromTarget();
+            UpdateAutoHide();
         }
 
         UpdateFade();
@@ -459,11 +549,15 @@ public class TooltipManager : MonoBehaviour
             : ComputeAnchor(infoTarget, infoCollider, infoRenderer, camPos);
         lastAnchor = anchor;
 
-        // MODIFIE : décalage et poussée via WorldPanelPlacement (logique partagée avec le menu radial)
+        // AJOUT : joueur au dessus de la noue = point d'ancrage presque à la verticale de la tête
+        Vector3 flatToAnchor = anchor - camPos;
+        flatToAnchor.y = 0f;
+        playerAboveTarget = flatToAnchor.sqrMagnitude < playerAboveRadius * playerAboveRadius;
+
         Vector3 wanted = WorldPanelPlacement.OffsetFromAnchor(
             anchor, useMain ? activeOffset : infoActiveOffset, useMain ? activePush : infoActivePush, camPos, cam.transform.forward);
 
-        // AJOUT : le tooltip recule (sans monter) si le joueur est trop près ou si le tooltip est trop haut
+        // Le tooltip recule (sans monter) si le joueur est trop près ou si le tooltip est trop haut
         wanted = WorldPanelPlacement.KeepComfortable(
             wanted, camPos, cam.transform.forward,
             minDistanceFromCamera, maxElevationAngle, maxDistanceFromCamera);
@@ -484,19 +578,24 @@ public class TooltipManager : MonoBehaviour
         look.y = 0f;
         if (look.sqrMagnitude > 0.0001f) transform.rotation = Quaternion.LookRotation(look);
 
-        // AJOUT : masqué tant qu'il est superposé au menu radial ouvert
+        // Masqué tant qu'il est superposé au menu radial ouvert
         hiddenByRadialMenu = hideWhenOverlappingRadialMenu
             && RadialMenuAnchor.OverlapsOpenMenu(transform.position, radialMenuClearance);
 
+        float dist = Vector3.Distance(camPos, transform.position);
         if (scaleWithDistance)
         {
-            float dist = Vector3.Distance(camPos, transform.position);
             float k = Mathf.Clamp(dist / referenceDistance, minScale, maxScale);
+            transform.localScale = baseScale * k;
+        }
+        else if (shrinkWhenClose)
+        {
+            // AJOUT : plus petit quand il est proche, jamais plus grand que la taille du prefab
+            float k = Mathf.Clamp(dist / referenceDistance, Mathf.Min(minScale, 1f), 1f);
             transform.localScale = baseScale * k;
         }
     }
 
-    // MODIFIE : le calcul est maintenant dans WorldPanelPlacement (partagé avec le menu radial)
     private Vector3 ComputeAnchor(Transform t, Collider col, Renderer rend, Vector3 camPos)
     {
         return WorldPanelPlacement.ComputeAnchor(
@@ -510,9 +609,8 @@ public class TooltipManager : MonoBehaviour
         targetRenderer = targetCollider == null ? newTarget.GetComponentInChildren<Renderer>() : null;
         velocity = Vector3.zero;
 
-        // MODIFIE : SwaleController de la noue (sur l'objet visé, un parent ou un enfant).
+        // SwaleController de la noue (sur l'objet visé, un parent ou un enfant).
         // Priorité à celui qui a un swaleId numéroté (nbss_areaN / filter_mediaN) : c'est lui que GAMA met à jour.
-        // Avant, le premier trouvé était pris, parfois un SwaleController sans swaleId dont la santé restait figée.
         targetSwale = SwaleController.TrouverPour(newTarget);
         Log(targetSwale != null
             ? $"SwaleController trouvé : {targetSwale.swaleId} sur \"{targetSwale.name}\" (Health = {targetSwale.Health})"
@@ -532,7 +630,7 @@ public class TooltipManager : MonoBehaviour
     // ------------------------------------------------------------------
     private void SetupFade()
     {
-        // MODIFIE : le CanvasGroup est toujours créé, il sert aussi à masquer le tooltip sans désactiver le canvas
+        // Le CanvasGroup est toujours créé, il sert aussi à masquer le tooltip sans désactiver le canvas
         if (canvas == null || canvasGroup != null) return;
 
         canvasGroup = canvas.AddComponent<CanvasGroup>();
@@ -544,8 +642,8 @@ public class TooltipManager : MonoBehaviour
     {
         if (canvasGroup == null) return;
 
-        // MODIFIE : invisible aussi quand il est superposé au menu radial
-        float targetAlpha = (visible && !hiddenByRadialMenu) ? 1f : 0f;
+        // MODIFIE : invisible aussi pendant le délai de survol, après le masquage auto, et quand le joueur est au dessus de la noue
+        float targetAlpha = (visible && !hiddenByRadialMenu && !IsSuppressed()) ? 1f : 0f;
 
         if (Mathf.Approximately(canvasGroup.alpha, targetAlpha))
         {
@@ -568,6 +666,7 @@ public class TooltipManager : MonoBehaviour
         infoActive = false;
         target = null;
         infoTarget = null;
+        autoHidden = false;
         ResetHealthBar();
         if (canvas != null) canvas.SetActive(false);
     }
@@ -649,7 +748,8 @@ public class TooltipManager : MonoBehaviour
     private void DebugPrintState()
     {
         Debug.Log(
-            $"[TooltipManager] visible={visible} cible={(target != null ? target.name : "aucune")} " +
+            $"[TooltipManager] visible={visible} affiché={IsVisible} cible={(target != null ? target.name : "aucune")} " +
+            $"délai={(mainActive && Time.unscaledTime - mainStartTime < showDelay)} masquéAuto={autoHidden} joueurAuDessus={playerAboveTarget} " +
             $"canvas={(canvas != null)} texte={(messageText != null)} barre={(healthBar != null)} " +
             $"fondu={(canvasGroup != null)} camera={(GetCamera() != null)} " +
             $"infoText={(infoText != null)} infoActif={infoActive} infoCible={(infoTarget != null ? infoTarget.name : "aucune")}", this);

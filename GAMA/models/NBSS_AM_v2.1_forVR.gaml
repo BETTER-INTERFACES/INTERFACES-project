@@ -586,6 +586,14 @@ global control: fsm {
     		ask weeds {
     			do die;
     		}
+    		// Relance du scenario 2 : les fleurs et la flore resistante plantees lors de la partie precedente
+    		// (actions plant_flowers et planter_flore_locale) restaient dans la simulation et s'accumulaient
+    		ask flower {
+    			do die;
+    		}
+    		ask local_flora {
+    			do die;
+    		}
     		ask filter_media {
 				function_attributes["my_fqt"] <- 3.0;
 				partpoll_acc <- 0.0;
